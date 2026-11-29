@@ -668,11 +668,11 @@ Grafana "MCP server: traffic" ([mcp-traffic.json](../deploy/observability/grafan
 ### 13.2 Container
 Base `python:3.13-slim` pinned by digest; dependencies installed with `--require-hashes`; runs as UID 10001; read-only root FS with tmpfs `/tmp`; `HEALTHCHECK` on `/healthz` every 30 s; port 8000; `MCP_BUILD_ID` build argument.
 
-### 13.3 Rolling deploy (VM)
-1. Pull `MCP_IMAGE_REPO:<tag>` (default 2 replicas, `observability` profile).
+### 13.3 Rolling deploy (VM, [ADR 0009](decisions/0009-docker-vm-rolling-deploy.md))
+1. Pull `MCP_IMAGE_REPO:<tag>` (default 2 replicas). Monitoring is the separate shared stack (ADR 0010).
 2. Start new replicas beside the old ones; wait up to 90 s for healthy.
 3. If any new replica fails, remove the new ones and keep the old (automatic rollback).
-4. Wait 12 s for nginx to re-resolve DNS, stop old replicas with a 25 s grace period (20 s drain).
+4. Wait 12 s for nginx to re-resolve DNS, disconnect the old replicas from the network and reload nginx, then stop them with a 25 s grace period (20 s drain).
 5. Rollback later = run again with the previous tag.
 
 ### 13.4 Production checklist
@@ -742,7 +742,8 @@ See [runbook.md](runbook.md) for each alert's steps. Summary:
 | [0006](decisions/0006-phase3-scope.md) | Phase 3: cache, abuse controls, evals | Accepted |
 | [0007](decisions/0007-redis-tools.md) | Redis tools: typed, read-only, isolated, opt-in | Accepted |
 | [0008](decisions/0008-prompts-and-resources.md) | Prompts and resources | Accepted |
-| 0009 | Docker VM rolling deploy (referenced by `deploy/vm/`) | **Not yet written** |
+| [0009](decisions/0009-docker-vm-rolling-deploy.md) | Rolling deploy on a single Docker VM | Accepted |
+| [0010](decisions/0010-shared-observability-stack.md) | One shared observability stack for all MCP servers | Accepted |
 
 ---
 
@@ -765,7 +766,6 @@ See [runbook.md](runbook.md) for each alert's steps. Summary:
 | Named service owner and on-call | Before production |
 | 2 weeks of production SLOs | Phase 2 exit |
 | First paid eval runs (catalog and Redis) | Phase 3 |
-| ADR 0009 for the VM deploy | Next change |
 | Quota counter is per instance; move to Redis if a paid API bills across instances | When a paid API connects |
 
 ### 18.3 Roadmap ([mcp-server-roadmap.md](mcp-server-roadmap.md))

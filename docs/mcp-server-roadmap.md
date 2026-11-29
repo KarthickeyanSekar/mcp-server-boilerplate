@@ -43,7 +43,7 @@ Nothing else should start until these are answered. They decide whether large pa
 - [x] **Tool catalog v1:** name, purpose, input schema, read/write, latency budget, rate limit per tool (§12 Q1)
 - [x] **Exposure decision:** internal network / localhost / public (§12 Q2). Recommendation: internal only.
 - [x] **Transport decision:** stateless + JSON responses, no `GET /mcp` stream (recommended), or sessions in Redis + SSE
-- [ ] **Hosting target:** Kubernetes / ECS / Cloud Run / VM (§12 Q4)
+- [~] **Hosting target:** Kubernetes / ECS / Cloud Run / VM (§12 Q4). Docker VM with rolling deploys for the first internal environment ([decision 0009](decisions/0009-docker-vm-rolling-deploy.md)); managed platform still open
 - [ ] **Traffic shape:** is 1,000/min the average or the peak? (§12 Q5)
 - [x] **Clients:** who connects, and do they send an `Origin` header? (§12 Q6) — answered 2026-11-29: yes; allowed origins are configured per environment with `MCP_ALLOWED_ORIGINS`
 - [x] **Threat model** (one page): no-auth abuse, prompt injection, data exposure, cost abuse
