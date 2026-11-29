@@ -12,7 +12,7 @@ license-files = ["LICENSE"]
 dependencies = ["mcp[cli]>=2.3,<3", "uvicorn>=0.30", "redis>=5", "prometheus-client>=0.20", "opentelemetry-sdk>=1.25", "opentelemetry-exporter-otlp-proto-http>=1.25"]
 
 [project.optional-dependencies]
-dev = ["anthropic>=1", "pytest>=8", "fakeredis[lua]>=2.20", "locust>=2.20"]
+dev = ["anthropic>=1", "ruff>=0.8", "pytest>=8", "fakeredis[lua]>=2.20", "locust>=2.20"]
 
 [project.scripts]
 mcp-server = "mcp_server.bootstrap:main"
@@ -23,3 +23,19 @@ where = ["src"]
 [tool.pytest.ini_options]
 pythonpath = ["src"]
 testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+extend-exclude = ["evals/results"]
+
+[tool.ruff.lint]
+# pycodestyle, pyflakes, isort, pyupgrade, bugbear, simplify
+select = ["E", "W", "F", "I", "UP", "B", "SIM"]
+# Long strings (tool descriptions, error messages) read better unwrapped; 120 is a guideline.
+ignore = ["E501"]
+
+[tool.ruff.lint.per-file-ignores]
+# Compact test setup lines and nested client/lifespan contexts are deliberate.
+"tests/**" = ["E702", "E741", "SIM117"]
+"evals/**" = ["SIM117"]

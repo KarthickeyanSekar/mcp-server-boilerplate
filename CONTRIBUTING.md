@@ -10,6 +10,7 @@ cp .env.example .env
 ```
 
 ## Before you open a pull request
+- [ ] `ruff check .` passes
 - [ ] `pytest -q` passes, including `test_architecture` (layer rules) and the tool contract tests
 - [ ] `python evals/run_evals.py --dry-run` and `--dry-run --suite redis` pass (free, offline)
 - [ ] Changed `pyproject.toml` dependencies? Regenerate the lock files ([runbook](docs/runbook.md#update-dependencies-lock-files))

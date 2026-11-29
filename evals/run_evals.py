@@ -12,13 +12,13 @@ Exit code is non-zero when the pass rate is below --threshold (default 0.9), so 
 from __future__ import annotations
 
 import argparse
-from dataclasses import replace
 import asyncio
 import json
 import pathlib
 import sys
 import time
-from datetime import datetime, timezone
+from dataclasses import replace
+from datetime import UTC, datetime
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
@@ -196,7 +196,7 @@ def main() -> int:
     print(f"Tokens: {in_tok} in / {out_tok} out")
 
     RESULTS.mkdir(exist_ok=True)
-    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
     out = RESULTS / f"{__version__}-{opts.suite}-{stamp}.json"
     out.write_text(json.dumps({"server_version": __version__, "model": MODEL, "pass_rate": rate,
                                "passed": passed, "total": len(results), "input_tokens": in_tok,

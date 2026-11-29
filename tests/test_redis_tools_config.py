@@ -80,6 +80,7 @@ def test_invalid_version_fails_at_startup(monkeypatch):
 
 def test_healthz_reports_version(monkeypatch):
     from starlette.testclient import TestClient
+
     from mcp_server.bootstrap import build_app
     monkeypatch.setenv("MCP_SERVICE_VERSION", "9.9.9")
     monkeypatch.setenv("MCP_BUILD_ID", "deadbee")

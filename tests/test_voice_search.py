@@ -3,10 +3,9 @@ import json
 
 import pytest
 
-from mcp_server.application.voice_search import (VoiceSearchService, parse_utterance, say_price,
-                                                 words_to_numbers)
-from mcp_server.config import Settings
+from mcp_server.application.voice_search import VoiceSearchService, parse_utterance, say_price, words_to_numbers
 from mcp_server.bootstrap import build_app
+from mcp_server.config import Settings
 from mcp_server.infrastructure.product_repository import InMemoryProductRepository
 
 from .test_interface import _post, call, result, rpc

@@ -25,6 +25,8 @@ jobs:
           pip-compile -q --generate-hashes --allow-unsafe --strip-extras -o /tmp/r.lock pyproject.toml
           diff <(grep -E '^[a-z0-9]' requirements.lock.txt) <(grep -E '^[a-z0-9]' /tmp/r.lock) \
             || (echo "requirements.lock.txt is stale: re-run the lock command in docs/runbook.md" && exit 1)
+      - name: Lint (ruff)
+        run: ruff check .
       - name: Tests (incl. architecture and tool-contract checks)
         run: pytest -q
       - name: Dependency vulnerability scan

@@ -13,6 +13,9 @@ Remaining: Phase 2 deploy pipeline (needs a hosting target), owner and on-call, 
 - `CLAUDE.md`: project rules and coding standards for Claude Code
 
 ### Changed
+- Ruff linting (`ruff check .`) in CI and the dev dependencies; existing findings fixed, including exception chaining in tool error mapping
+
+### Changed
 - Lock files renamed to `requirements.lock.txt` and `requirements-dev.lock.txt` so Dependabot can read them (its pip graph job could not open `.lock` files)
 
 ### Added

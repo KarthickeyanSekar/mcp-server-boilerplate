@@ -7,8 +7,18 @@ values are decoded for the model, and every result is bounded.
 from __future__ import annotations
 
 from ..domain.errors import KeyNotFound, KeyOutsidePrefix, WrongKeyType
-from ..domain.keyspace import (GLOB_CHARS, HashValue, KeyInfo, KeyScan, KeyspaceReader, KeyspaceStatus,
-                               ListSlice, StreamEntry, StreamPage, StringValue)
+from ..domain.keyspace import (
+    GLOB_CHARS,
+    HashValue,
+    KeyInfo,
+    KeyScan,
+    KeyspaceReader,
+    KeyspaceStatus,
+    ListSlice,
+    StreamEntry,
+    StreamPage,
+    StringValue,
+)
 
 COLLECTION_VALUE_CHARS = 1000   # per element of a hash, list or stream
 SCAN_BATCH = 500                # COUNT hint per SCAN/HSCAN call

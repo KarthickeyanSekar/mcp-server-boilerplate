@@ -66,6 +66,7 @@ def span(name: str, parent_headers: dict | None = None, server: bool = False, **
         yield None
         return
     from opentelemetry import propagate, trace
+
     from .request_context import request_id_var
 
     rid = request_id_var.get()

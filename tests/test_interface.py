@@ -4,9 +4,9 @@ import json
 import httpx2 as httpx
 import pytest
 
+from mcp_server.bootstrap import build_app
 from mcp_server.config import Settings
 from mcp_server.infrastructure.ratelimit import TokenBucketLimiter
-from mcp_server.bootstrap import build_app
 
 PROTOCOL = "2026-07-28"
 HEADERS = {"accept": "application/json, text/event-stream", "content-type": "application/json",

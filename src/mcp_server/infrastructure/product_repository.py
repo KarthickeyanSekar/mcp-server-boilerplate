@@ -63,7 +63,7 @@ class ResilientProductRepository:
 
         try:
             return await call_with_retry(once, attempts=self._attempts, breaker=self._breaker)
-        except (asyncio.TimeoutError, ConnectionError, CircuitOpenError) as exc:
+        except (TimeoutError, ConnectionError, CircuitOpenError) as exc:
             raise DownstreamUnavailable(str(exc) or type(exc).__name__) from exc
         finally:
             obs.CIRCUIT_OPEN.set(1 if self._breaker.state == "open" else 0)

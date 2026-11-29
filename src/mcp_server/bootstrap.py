@@ -6,7 +6,9 @@ from mcp.server.caching import CACHEABLE_METHODS, CacheHint
 from mcp.server.transport_security import TransportSecuritySettings
 
 from . import __version__
+from .application.keyspace_service import KeyspaceService
 from .application.product_service import ProductService
+from .application.voice_search import VoiceSearchService
 from .config import Settings
 from .domain.ports import ProductRepository
 from .infrastructure.logging_setup import configure as configure_logging
@@ -16,6 +18,7 @@ from .infrastructure.product_repository import (
     InMemoryProductRepository,
     ResilientProductRepository,
 )
+from .infrastructure.redis_keyspace import RedisKeyspaceReader
 from .infrastructure.repository_decorators import (
     BudgetedProductRepository,
     CachingProductRepository,
@@ -23,13 +26,10 @@ from .infrastructure.repository_decorators import (
     TTLCache,
 )
 from .interface.http_middleware import GuardMiddleware
-from .application.voice_search import VoiceSearchService
 from .interface.mcp_tools import register_ops_routes, register_tools
-from .interface.strict_server import StrictMCPServer
 from .interface.prompts_resources import register_catalog_extras, register_redis_extras
 from .interface.redis_tools import REDIS_TOOLS, register_redis_tools
-from .application.keyspace_service import KeyspaceService
-from .infrastructure.redis_keyspace import RedisKeyspaceReader
+from .interface.strict_server import StrictMCPServer
 
 VERSION = __version__
 
