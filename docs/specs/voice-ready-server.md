@@ -1,6 +1,6 @@
 # Feature spec: voice-ready MCP server
 
-**Status:** In progress · 2026-11-29 · 0.7.0 and 0.8.0 built (R2, R4, R12 voice outcomes)
+**Status:** In progress · 2026-11-29 · 0.7.0 and 0.8.0 released (R2, R4, R12 voice outcomes)
 
 ## Summary
 

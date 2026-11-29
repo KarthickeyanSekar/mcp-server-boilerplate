@@ -2,7 +2,7 @@
 
 A production-oriented [Model Context Protocol](https://modelcontextprotocol.io) server in Python. It exposes read-only product catalog tools over stateless Streamable HTTP.
 
-**Version:** 0.6.0 · **MCP spec:** 2026-07-28 (also serves 2025-x clients) · **License:** [Apache 2.0](LICENSE) · [Changelog](CHANGELOG.md) · [Roadmap](docs/mcp-server-roadmap.md)
+**Version:** 0.8.0 · **MCP spec:** 2026-07-28 (also serves 2025-x clients) · **License:** [Apache 2.0](LICENSE) · [Changelog](CHANGELOG.md) · [Roadmap](docs/mcp-server-roadmap.md)
 
 ## Quick start
 

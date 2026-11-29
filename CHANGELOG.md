@@ -3,10 +3,17 @@
 All notable changes are listed here. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: [SemVer](https://semver.org/) (see [docs/versioning.md](docs/versioning.md)).
 
 ## [Unreleased]
-Remaining: Phase 2 owner and on-call, 2 weeks of SLOs in production. Phase 3 first paid eval runs (catalog and Redis suites).
+
+## [0.8.0] - 2026-11-29
+Voice P0, stateless ([voice spec](docs/specs/voice-ready-server.md) 0.8.0: R4). Additive: `find_products` gains the optional `timed_out` output field. R8 freshness fields are deferred until the cache reports hit or miss.
 
 ### Added
 - **Voice deadline** ([voice spec](docs/specs/voice-ready-server.md) R4): `find_products` stops waiting after `MCP_VOICE_DEADLINE_S` (default 1.5 s) and returns `timed_out: true` with a spoken offer to try again, so a slow catalog never leaves a caller in silence. Counted as `timed_out` in `mcp_voice_outcomes_total`
+
+## [0.7.0] - 2026-11-29
+Phase 4 (trust): OAuth 2.1 resource server and guarded Redis writes, both off by default. Voice measurement and clarification ([voice spec](docs/specs/voice-ready-server.md) 0.7.0: R2, R12). CI/CD to GHCR and the Docker VM, shared observability stack. Nothing breaking in the tool API: new tools are opt-in and `find_products` gains optional output fields. Remaining: Phase 2 owner and on-call, 2 weeks of SLOs in production; Phase 3 first paid eval runs (catalog and Redis suites); paid catalog evals rerun because the `find_products` description changed.
+
+### Added
 - **Voice clarification** ([voice spec](docs/specs/voice-ready-server.md) R2): `find_products` asks instead of guessing when a request is too vague (no product words, no match, or more than 3 matches across categories). New output fields `needs_clarification` and `options` (up to 4 categories); `items` is empty when clarifying. New metric `mcp_voice_outcomes_total{outcome=answered|clarified|no_match}`. Three voice eval cases, including a no-tool case. Tool description changed: rerun the paid catalog evals before release
 - SDD and pytm threat model updated for Phase 4: OAuth 2.1 resource server, scopes, audit log, guarded Redis writes, CI/CD deploy (components C15 to C17, boundaries TB7 and TB8, data flows DF13 to DF17, threats T18 to T20)
 - **Redis writes (`MCP_REDIS_TOOLS_MODE=readwrite`, needs auth):** `redis_set`, `redis_hset`, `redis_del` ([decision 0012](docs/decisions/0012-guarded-redis-writes.md)). One key per call, `redis:write` scope, key allow-list (`MCP_REDIS_TOOLS_WRITE_PATTERNS`), value cap, dry run first and apply only with a signed confirmation bound to the change, caller and previewed value; retries are idempotent; applied writes audited. New eval suite `--suite redis-writes`. 27 new tests
@@ -17,30 +24,20 @@ Remaining: Phase 2 owner and on-call, 2 weeks of SLOs in production. Phase 3 fir
 - Software design document (`docs/software-design-document.md`) and an OWASP pytm model (`docs/threat-modeling/tm.py`) for threat-modeling reviews and tools. `find_products` added to the tool catalog; threats T15 (voice input), T16 (unencrypted internal traffic) and T17 (anonymous Grafana) added to the threat model
 - Traffic dashboard: Grafana `deploy/observability/grafana/dashboards/mcp-traffic.json` (by tool, rejections, latency, cache, quota). Traffic by client from the access logs ([runbook](docs/runbook.md#dashboard))
 - Shared observability stack `deploy/observability/` ([decision 0010](docs/decisions/0010-shared-observability-stack.md)): one Prometheus and Grafana for every MCP server instead of one per server. Servers are added as scrape targets in `targets/*.yml` (no restart) with a `service` label; the dashboard gets an **MCP server** filter and alerts fire per server and name it. `docker-compose.local.yml` keeps the one-laptop setup
-
-### Fixed
-- Rolling deploys no longer drop requests: nginx retries a failed or cut-off request on another replica (`non_idempotent`, safe because reads are read-only and the Redis writes are idempotent; 4 tries; `max_fails=0`), and old replicas are stopped in place instead of being disconnected from the network, which hung their in-flight requests
+- `CLAUDE.md`: project rules and coding standards for Claude Code
+- Licensed under Apache 2.0 (`LICENSE`; `license = "Apache-2.0"` in `pyproject.toml`)
+- **Voice-first `find_products` tool** (on by default: `MCP_VOICE_TOOLS_ENABLED`): takes the user's words as spoken, understands spoken numbers and price limits ("under twenty five bucks"), stock intent and misheard names (fuzzy matching), and answers in one call with a read-aloud `speak` sentence, at most 3 items and spoken prices. Errors are worded to be spoken. Per-tool rate limit of 60/min. 3 voice eval cases, 15 new tests (100 total)
 
 ### Changed
 - Grafana in `deploy/observability/` now requires a login (threat T17): anonymous access and sign-up are off, and the admin password comes from `deploy/observability/.env` (`GF_ADMIN_PASSWORD`; compose refuses to start without it). Grafana keeps its data in a volume, so added accounts survive restarts
 - The `observability` compose profile is removed from `deploy/docker-compose.yml`, and `deploy/vm/deploy.sh` no longer starts Prometheus or Grafana; run `deploy/observability/` instead
-
-### Fixed
-- `MCPInstanceDown` alert matched `job="mcp-server"`, which no scrape job used, so it could never fire
-- Compose project is named `mcp-server` (containers `mcp-server-*`, image `mcp-server:local`) instead of taking the folder name `deploy`
-
-### Added
-- `CLAUDE.md`: project rules and coding standards for Claude Code
-
-### Changed
 - Ruff linting (`ruff check .`) in CI and the dev dependencies; existing findings fixed, including exception chaining in tool error mapping
-
-### Changed
 - Lock files renamed to `requirements.lock.txt` and `requirements-dev.lock.txt` so Dependabot can read them (its pip graph job could not open `.lock` files)
 
-### Added
-- Licensed under Apache 2.0 (`LICENSE`; `license = "Apache-2.0"` in `pyproject.toml`)
-- **Voice-first `find_products` tool** (on by default: `MCP_VOICE_TOOLS_ENABLED`): takes the user's words as spoken, understands spoken numbers and price limits ("under twenty five bucks"), stock intent and misheard names (fuzzy matching), and answers in one call with a read-aloud `speak` sentence, at most 3 items and spoken prices. Errors are worded to be spoken. Per-tool rate limit of 60/min. 3 voice eval cases, 15 new tests (100 total)
+### Fixed
+- Rolling deploys no longer drop requests: nginx retries a failed or cut-off request on another replica (`non_idempotent`, safe because reads are read-only and the Redis writes are idempotent; 4 tries; `max_fails=0`), and old replicas are stopped in place instead of being disconnected from the network, which hung their in-flight requests
+- `MCPInstanceDown` alert matched `job="mcp-server"`, which no scrape job used, so it could never fire
+- Compose project is named `mcp-server` (containers `mcp-server-*`, image `mcp-server:local`) instead of taking the folder name `deploy`
 
 ## [0.6.0] - 2026-11-29
 Redis tools, prompts and resources. Nothing breaking: the Redis tools are off by default, so the default tool list is unchanged.
