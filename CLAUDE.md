@@ -5,6 +5,7 @@ Rules for Claude Code working in this repo. Read-only product catalog MCP server
 ## Commands
 - Install: `.venv/bin/pip install --require-hashes -r requirements-dev.lock.txt && .venv/bin/pip install --no-deps -e .`
 - Test: `.venv/bin/pytest -q` (must pass before any commit)
+- Lint: `.venv/bin/ruff check .` (must pass; CI runs it). `ruff check --fix` for safe autofixes
 - Evals (free, offline): `.venv/bin/python evals/run_evals.py --dry-run` and `--dry-run --suite redis`
 - Run: `.venv/bin/mcp-server` → `http://127.0.0.1:8000/mcp`; health at `/healthz`
 - Image: `docker build .`
@@ -20,7 +21,7 @@ Never run the paid evals (without `--dry-run`) unless asked; they call the Anthr
 Put new code in the innermost layer that can hold it. Don't loosen `FORBIDDEN` in the test to make an import work.
 
 ## Coding standards
-- **Formatting**: 4-space indent, LF, UTF-8, final newline ([.editorconfig](.editorconfig)). Keep lines under ~120 characters. No formatter or linter is configured, so match the surrounding code rather than reformatting files you didn't change.
+- **Formatting**: 4-space indent, LF, UTF-8, final newline ([.editorconfig](.editorconfig)). Keep lines under ~120 characters. Lint rules are in `[tool.ruff]` in `pyproject.toml` (E, W, F, I, UP, B, SIM). `ruff format` is not enforced: match the surrounding code and don't reformat files you didn't change.
 - **Module header**: every module starts with a one-line docstring saying what it is and which layer rules apply, then `from __future__ import annotations` in modules that use annotations.
 - **Types**: annotate every function signature and return. Use modern syntax (`str | None`, `list[Product]`), not `Optional`/`List`.
 - **Data**: domain entities and value objects are `@dataclass(frozen=True)`. Pydantic is allowed only outside `domain`.

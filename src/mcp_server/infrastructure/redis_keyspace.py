@@ -38,7 +38,7 @@ class RedisKeyspaceReader:
         self._c = client
 
     @classmethod
-    def from_url(cls, url: str, timeout_s: float) -> "RedisKeyspaceReader":
+    def from_url(cls, url: str, timeout_s: float) -> RedisKeyspaceReader:
         # Lazy: no connection until the first tool call, so a missing Redis never blocks startup.
         return cls(aioredis.from_url(url, socket_timeout=timeout_s, socket_connect_timeout=timeout_s,
                                      decode_responses=False))

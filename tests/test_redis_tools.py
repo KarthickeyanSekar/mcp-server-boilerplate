@@ -60,7 +60,7 @@ def test_tools_are_opt_in(monkeypatch):
 
 def test_enabled_tools_are_read_only_and_strict(app):
     tools = {t["name"]: t for t in result(asyncio.run(_post(app(), rpc("tools/list"))))["tools"]}
-    assert REDIS_TOOLS <= set(tools)
+    assert set(tools) >= REDIS_TOOLS
     for name in REDIS_TOOLS:
         assert tools[name]["annotations"]["readOnlyHint"] is True
         assert tools[name]["inputSchema"]["additionalProperties"] is False

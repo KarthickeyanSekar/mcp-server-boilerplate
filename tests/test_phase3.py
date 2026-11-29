@@ -10,7 +10,11 @@ from mcp_server.domain.errors import QuotaExceeded
 from mcp_server.domain.models import ProductQuery
 from mcp_server.infrastructure.product_repository import InMemoryProductRepository
 from mcp_server.infrastructure.repository_decorators import (
-    BudgetedProductRepository, CachingProductRepository, DailyQuota, TTLCache)
+    BudgetedProductRepository,
+    CachingProductRepository,
+    DailyQuota,
+    TTLCache,
+)
 from tests.test_interface import _post_many, result, rpc
 
 

@@ -88,23 +88,23 @@ async def _run_tool(tool: str, args: dict, coro, ctx: Context | None = None,
             return await coro
     except ProductNotFound as exc:
         outcome = "tool_error"
-        raise ToolError(f"{exc} Use search_products to find valid SKUs.")
+        raise ToolError(f"{exc} Use search_products to find valid SKUs.") from exc
     except DomainError as exc:
         outcome = "tool_error"
-        raise ToolError(str(exc))
-    except DownstreamUnavailable:
+        raise ToolError(str(exc)) from exc
+    except DownstreamUnavailable as exc:
         outcome = "unavailable"
-        raise ToolError(unavailable_message)
+        raise ToolError(unavailable_message) from exc
     except asyncio.CancelledError:
         outcome = "cancelled"  # client gave up; stop work and propagate
         raise
     except ToolError:
         outcome = "tool_error"
         raise
-    except Exception:
+    except Exception as exc:
         outcome = "error"
         log.exception("tool failed", extra={"tool": tool})
-        raise ToolError("Internal error while running the tool.")  # never leak internals (§7)
+        raise ToolError("Internal error while running the tool.") from exc  # never leak internals (§7)
     finally:
         elapsed = time.perf_counter() - start
         obs.TOOL_CALLS.labels(tool, outcome).inc()

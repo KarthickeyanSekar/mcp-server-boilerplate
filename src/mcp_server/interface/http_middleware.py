@@ -2,18 +2,17 @@
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import hashlib
 import json
 import logging
 import time
 
-import asyncio
-import contextlib
-
-from ..infrastructure import observability as obs
 from ..config import Settings
-from ..infrastructure.request_context import request_id_var, resolve_request_id
+from ..infrastructure import observability as obs
 from ..infrastructure.ratelimit import TokenBucketLimiter, build_limiters
+from ..infrastructure.request_context import request_id_var, resolve_request_id
 
 log = logging.getLogger("mcp_server.access")
 

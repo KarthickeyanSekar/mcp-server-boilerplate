@@ -9,7 +9,7 @@ from __future__ import annotations
 import threading
 import time
 from collections import OrderedDict
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from ..domain.errors import QuotaExceeded
 from ..domain.models import Product, ProductQuery
@@ -81,7 +81,7 @@ class DailyQuota:
     """Counts calls per UTC day. In-process; swap for Redis INCR when the downstream is
     shared and billed across instances."""
 
-    def __init__(self, limit: int, today=lambda: datetime.now(timezone.utc).date()):
+    def __init__(self, limit: int, today=lambda: datetime.now(UTC).date()):
         self.limit = limit
         obs.QUOTA_LIMIT.set(limit)
         self._today = today
