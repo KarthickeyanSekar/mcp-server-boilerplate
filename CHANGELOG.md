@@ -6,6 +6,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 Remaining: Phase 2 deploy pipeline (needs a hosting target), dashboard, owner and on-call, 2 weeks of SLOs in production. Phase 3 first paid eval runs (catalog and Redis suites).
 
 ### Added
+- Licensed under Apache 2.0 (`LICENSE`; `license = "Apache-2.0"` in `pyproject.toml`)
 - **Voice-first `find_products` tool** (on by default: `MCP_VOICE_TOOLS_ENABLED`): takes the user's words as spoken, understands spoken numbers and price limits ("under twenty five bucks"), stock intent and misheard names (fuzzy matching), and answers in one call with a read-aloud `speak` sentence, at most 3 items and spoken prices. Errors are worded to be spoken. Per-tool rate limit of 60/min. 3 voice eval cases, 15 new tests (100 total)
 
 ## [0.6.0] - 2026-11-29

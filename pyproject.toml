@@ -1,7 +1,14 @@
+[build-system]
+# SPDX license strings need setuptools 77+.
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
 [project]
 name = "mcp-server"
 version = "0.6.0"
 requires-python = ">=3.11"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
 dependencies = ["mcp[cli]>=2.3,<3", "uvicorn>=0.30", "redis>=5", "prometheus-client>=0.20", "opentelemetry-sdk>=1.25", "opentelemetry-exporter-otlp-proto-http>=1.25"]
 
 [project.optional-dependencies]
