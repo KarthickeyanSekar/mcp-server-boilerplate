@@ -1,6 +1,6 @@
 # Feature spec: voice-ready MCP server
 
-**Status:** In progress · 2026-11-29 · 0.7.0 and 0.8.0 released (R2, R4, R12 voice outcomes); 0.9.0 and 0.10.0 built, unreleased (R5, R6, R7 pattern, R9, R10)
+**Status:** In progress · 2026-11-29 · 0.7.0 to 0.10.0 released (R2, R4, R5, R6, R7 pattern, R9, R10, R12 voice outcomes)
 
 ## Summary
 
@@ -115,8 +115,8 @@ P0 is needed for voice to work at all, P1 makes it feel natural, and P2 can wait
 | --- | --- | --- | --- |
 | 0.7.0 · Measure and test (built) | Voice outcome metric (latency already per tool); R2 on `find_products`; voice-style dry-run eval cases | Cheapest test of the riskiest assumption: that output shape, not speed, is the main voice failure. Metrics show which tools are slow | Dry-run evals pass; before/after voice eval comparison recorded; paid evals rerun (descriptions changed) |
 | 0.8.0 · Voice P0, stateless (built: R4; R8 deferred until the cache reports hit or miss) | R1–R4 on all tools; R9 actionable errors; R8 freshness fields; `MCP_VOICE_DEADLINE_S` / `MCP_CHAT_DEADLINE_S` | Fixes most voice failures without touching the stateless design | Voice eval pass ≥ 90%; voice p95 < 1.5 s on the existing tools; contract tests for the new envelope |
-| 0.9.0 · Short-lived state (built: [decision 0013](../decisions/0013-voice-short-lived-state.md)) | Decision record; R6 result handles; R5 jobs and R10 `cancel_find` as a reusable framework, bound to `sub`, with per-tool rate limits | Biggest design change, so it ships alone and only when a slow tool exists (0.7.0 data or a planned downstream) | Threat model updated (cross-caller access, quota draining); fakeredis tests for TTL and caller binding; rolling deploy verified with jobs in flight |
-| 0.10.0 · Slow downstreams, generalized (built: [decision 0014](../decisions/0014-downstream-http-and-deferred-tools.md)) | `DownstreamHttpClient` for any third-party API, `HttpProductRepository` example, deferred calls for any tool (`MCP_TOOL_DEADLINES`, `get_job_result`), [slow-downstreams guide](../slow-downstreams.md). No vendor-specific (e.g. flight) tools: this is a boilerplate | Any tool can be slow, so the capability belongs in the framework, not in one integration | Timeouts never exceed the deadline; circuit breaker tested; eval case for `get_job_result` |
+| 0.9.0 · Short-lived state (released: [decision 0013](../decisions/0013-voice-short-lived-state.md)) | Decision record; R6 result handles; R5 jobs and R10 `cancel_find` as a reusable framework, bound to `sub`, with per-tool rate limits | Biggest design change, so it ships alone and only when a slow tool exists (0.7.0 data or a planned downstream) | Threat model updated (cross-caller access, quota draining); fakeredis tests for TTL and caller binding; rolling deploy verified with jobs in flight |
+| 0.10.0 · Slow downstreams, generalized (released: [decision 0014](../decisions/0014-downstream-http-and-deferred-tools.md)) | `DownstreamHttpClient` for any third-party API, `HttpProductRepository` example, deferred calls for any tool (`MCP_TOOL_DEADLINES`, `get_job_result`), [slow-downstreams guide](../slow-downstreams.md). No vendor-specific (e.g. flight) tools: this is a boilerplate | Any tool can be slow, so the capability belongs in the framework, not in one integration | Timeouts never exceed the deadline; circuit breaker tested; eval case for `get_job_result` |
 
 P2 items R11 (voice prompt) and R13 (per-client profiles) follow once 0.8.0 per-channel metrics show where they help.
 

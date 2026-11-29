@@ -4,8 +4,16 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-11-29
+Slow and third-party downstreams, generalized ([voice spec](docs/specs/voice-ready-server.md) 0.10.0, [decision 0014](docs/decisions/0014-downstream-http-and-deferred-tools.md)). Additive: new tool `get_job_result`; `cancel_find` stops any job; new optional settings. Outstanding release checks: paid catalog eval rerun, load test, rolling deploy with jobs in flight.
+
 ### Added
 - **Slow and third-party downstreams** ([decision 0014](docs/decisions/0014-downstream-http-and-deferred-tools.md), [guide](docs/slow-downstreams.md)): `DownstreamHttpClient`, one client for any JSON API. It handles timeouts, retries on timeouts, 429 and 5xx (idempotent requests only), a circuit breaker, OAuth2 client-credentials tokens and an optional daily quota. Errors are mapped to `DownstreamUnavailable`, `DownstreamRejected` and `DownstreamQuotaExceeded`. New metrics `mcp_downstream_http_total`, `mcp_downstream_http_seconds` and `mcp_background_jobs_total`. `HttpProductRepository` example adapter, enabled with `MCP_CATALOG_API_URL` (+ optional `MCP_CATALOG_API_TOKEN_URL`, `_CLIENT_ID`, `_CLIENT_SECRET`). Any tool can now be deferred: `DeferredJobs` + `MCP_TOOL_DEADLINES` return a `job_id` past the tool's deadline. New tool `get_job_result` reads any job; `cancel_find` now stops any job. `httpx2` declared as a direct dependency (pins unchanged). Threat T22. Tool descriptions changed: rerun the paid catalog evals before release
+
+## [0.9.0] - 2026-11-29
+Voice follow-ups ([voice spec](docs/specs/voice-ready-server.md) 0.9.0: R5, R6, R10). Additive: new tools `get_find_result`, `cancel_find`, `describe_match`; `find_products` gains optional `job_id` and `result_id`. Outstanding release checks: paid catalog eval rerun, load test, rolling deploy with jobs in flight.
+
+### Added
 - **Voice follow-ups** ([decision 0013](docs/decisions/0013-voice-short-lived-state.md), [voice spec](docs/specs/voice-ready-server.md) R5, R6, R10): a `find_products` search that misses the deadline keeps running in the background and returns `job_id`; new tools `get_find_result` and `cancel_find`. Answers with items carry `result_id`; new tool `describe_match` answers "tell me about the second one" without searching again. State is short-lived (`MCP_VOICE_RESULT_TTL_S`, 5 min), bound to the caller, and kept in `MCP_REDIS_URL` when set so any replica can answer. New settings `MCP_VOICE_RESULT_TTL_S`, `MCP_VOICE_JOB_TIMEOUT_S`, `MCP_VOICE_MAX_JOBS`; per-tool limits for the new tools; threat T21. `cancel_find` is the first tool with `readOnlyHint: false` (it changes only the caller's own search). Tool descriptions changed: rerun the paid catalog evals before release
 
 ## [0.8.0] - 2026-11-29
