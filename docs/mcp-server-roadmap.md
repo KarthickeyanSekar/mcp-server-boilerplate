@@ -156,10 +156,10 @@ Legend: `[x]` done · `[~]` partly done · `[-]` deliberately deferred or not ap
 
 Goal: add identity so the server can safely be exposed more widely and support write tools.
 
-- [ ] Auth migration plan: how clients move to OAuth without a breaking cutover
-- [ ] OAuth 2.1 per the MCP authorization spec (protected resource metadata, token validation)
-- [ ] Scopes per tool; rate limits keyed on user instead of IP
-- [ ] Audit log of who called what
+- [x] Auth migration plan: how clients move to OAuth without a breaking cutover — staged `MCP_AUTH_MODE` off → optional → required ([decision 0011](decisions/0011-oauth-resource-server.md))
+- [x] OAuth 2.1 per the MCP authorization spec (protected resource metadata, token validation) — resource server: JWKS-validated JWTs, RFC 9728 metadata, RFC 8707 audience
+- [x] Scopes per tool; rate limits keyed on user instead of IP — `catalog:read`, `redis:read`, `redis:write`; limits key on `sub`
+- [x] Audit log of who called what — `mcp_server.audit`, one line per tool call, resource read and prompt
 - [ ] Write tools only after auth exists: confirmation, idempotency keys, dry-run mode, allow-lists (§5)
 - [ ] Redis `readwrite` mode: `set`, `hset`, `del` (single key), all confined to the key prefix and to a scope per tool
 - [ ] Revisit exposure: wider internal access or public, with the threat model updated

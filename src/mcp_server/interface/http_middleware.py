@@ -9,12 +9,17 @@ import json
 import logging
 import time
 
+from ..application.authorization import AuthorizationPolicy
 from ..config import Settings
+from ..domain.auth import InvalidToken, Principal, TokenVerifier
 from ..infrastructure import observability as obs
 from ..infrastructure.ratelimit import TokenBucketLimiter, build_limiters
 from ..infrastructure.request_context import request_id_var, resolve_request_id
 
 log = logging.getLogger("mcp_server.access")
+audit_log = logging.getLogger("mcp_server.audit")
+# Requests recorded in the audit log: anything that reads data or runs a tool.
+AUDITED_METHODS = {"tools/call", "resources/read", "prompts/get"}
 
 PASSTHROUGH_PATHS = {"/healthz", "/readyz", "/metrics"}
 
@@ -37,6 +42,23 @@ def _envelope_version(msg: dict | None):
         meta = msg["params"].get("_meta")
         if isinstance(meta, dict):
             return meta.get(ENVELOPE_VERSION_KEY), msg.get("id")
+    return None
+
+
+def _request_target(msg: dict | None) -> tuple[str, str | None]:
+    """(JSON-RPC method, tool/prompt name or resource URI) of a single request."""
+    if not isinstance(msg, dict):
+        return "", None
+    params = msg.get("params") if isinstance(msg.get("params"), dict) else {}
+    name = params.get("uri") if msg.get("method") == "resources/read" else params.get("name")
+    return str(msg.get("method", ""))[:64], (str(name)[:256] if name is not None else None)
+
+
+def _bearer(scope) -> str | None:
+    for k, v in scope.get("headers", []):
+        if k.lower() == b"authorization":
+            kind, _, token = v.decode("latin-1").partition(" ")
+            return token.strip() if kind.lower() == "bearer" and token.strip() else ""
     return None
 
 
@@ -85,9 +107,18 @@ async def _send_json(send, status: int, body: dict, extra_headers=()):
 
 
 class GuardMiddleware:
-    def __init__(self, app, settings: Settings, limiters=None):
+    def __init__(self, app, settings: Settings, limiters=None, verifier: TokenVerifier | None = None,
+                 policy: AuthorizationPolicy | None = None, resource_metadata: dict | None = None):
         self.app = app
         self.settings = settings
+        # Phase 4 (decision 0011): OAuth resource server. None/off = no auth.
+        self.verifier = verifier
+        self.policy = policy or AuthorizationPolicy("off", frozenset())
+        self.resource_metadata = resource_metadata
+        self.metadata_paths = set()
+        if resource_metadata is not None:
+            path = settings.auth.metadata_url.split("/.well-known/", 1)[1]
+            self.metadata_paths = {"/.well-known/oauth-protected-resource", f"/.well-known/{path}"}
         self.global_limiter, self.client_limiter = limiters or build_limiters(settings)
         self._slots = asyncio.Semaphore(settings.max_concurrency)
         # Phase 3: per-tool and loop limits. In-process: a client's bursts of one tool are
@@ -95,6 +126,22 @@ class GuardMiddleware:
         self.tool_limiters = {t: TokenBucketLimiter(r) for t, r in settings.tool_rate_limits.items()}
         self.loop_limiter = (TokenBucketLimiter(settings.loop_max_repeats_per_min)
                              if settings.loop_max_repeats_per_min > 0 else None)
+
+    async def _auth_failure(self, send, status: int, error: str | None, description: str,
+                            scope_needed: str | None = None):
+        """401/403 with the WWW-Authenticate challenge MCP clients use to start OAuth."""
+        parts = ["Bearer"]
+        params = []
+        if self.resource_metadata is not None:
+            params.append(f'resource_metadata="{self.settings.auth.metadata_url}"')
+        if error:
+            params.append(f'error="{error}"')
+            params.append(f'error_description="{description}"')
+        if scope_needed:
+            params.append(f'scope="{scope_needed}"')
+        header = parts[0] + (" " + ", ".join(params) if params else "")
+        return await _send_json(send, status, {"error": error or "unauthorized", "error_description": description},
+                                [(b"www-authenticate", header.encode())])
 
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http":
@@ -109,6 +156,8 @@ class GuardMiddleware:
         scope["headers"] = [(k, v) for k, v in scope.get("headers", []) if k.lower() != b"x-request-id"]
         scope["headers"].append((b"x-request-id", request_id.encode()))
         key = client_key(scope, self.settings)
+        principal: Principal = self.policy.anonymous()
+        target: tuple[str, str | None] = ("", None)
         status_holder = {"status": 0}
         path = scope.get("path", "")
 
@@ -133,6 +182,10 @@ class GuardMiddleware:
             await send(message)
 
         try:
+            # RFC 9728 protected resource metadata: how clients discover the authorization server.
+            if path in self.metadata_paths and scope.get("method") == "GET":
+                return await _send_json(send_wrapper, 200, self.resource_metadata,
+                                        [(b"cache-control", b"public, max-age=3600")])
             # MCP 2026-07-28: sessions and the GET stream are gone; the endpoint is POST-only.
             if path.rstrip("/") == "/mcp" and scope.get("method") in ("GET", "DELETE"):
                 return await _send_json(send_wrapper, 405, {"error": "method not allowed; use POST"},
@@ -145,6 +198,18 @@ class GuardMiddleware:
                 if length and length.isdigit() and int(length) > self.settings.max_body_bytes:
                     return await _send_json(send_wrapper, 413, {"error": "request body too large"})
 
+                # Authenticate before the per-client limit, so a signed-in user is limited as a
+                # user (sub), not as the IP they share. Invalid tokens still count against the IP.
+                bearer = _bearer(scope) if self.policy.mode != "off" else None
+                auth_error = None
+                if bearer is not None:
+                    try:
+                        if not bearer or self.verifier is None:
+                            raise InvalidToken("invalid token")
+                        principal = await self.verifier.verify(bearer)
+                        key = f"user:{principal.subject}"
+                    except InvalidToken as exc:
+                        auth_error = str(exc)
                 for limiter, scope_name, label in ((self.global_limiter, "global", "global"),
                                                    (self.client_limiter, key, "client")):
                     decision = await limiter.check(scope_name)
@@ -156,6 +221,8 @@ class GuardMiddleware:
                             {"error": "rate limit exceeded", "retry_after_s": decision.retry_after_s},
                             [(b"retry-after", str(decision.retry_after_s).encode())],
                         )
+                if auth_error is not None:
+                    return await self._auth_failure(send_wrapper, 401, "invalid_token", auth_error)
 
             if path.rstrip("/") == "/mcp" and scope.get("method") == "POST":
                 body = await _read_body(receive, self.settings.max_body_bytes)
@@ -174,6 +241,16 @@ class GuardMiddleware:
                             "error": {"code": HEADER_MISMATCH,
                                       "message": "mcp-protocol-version header does not match the request envelope's protocol version"},
                         })
+                target = _request_target(msg)
+                if self.policy.mode != "off":
+                    verdict = self.policy.decide(principal, *target)
+                    if not verdict.allowed:
+                        if verdict.status == 403:
+                            return await self._auth_failure(send_wrapper, 403, "insufficient_scope",
+                                                            f"requires scope {verdict.missing_scope}",
+                                                            verdict.missing_scope)
+                        return await self._auth_failure(send_wrapper, 401, None, "authentication required",
+                                                        verdict.missing_scope)
                 call = _tool_call(msg)
                 if call:
                     tool, fingerprint = call
@@ -228,6 +305,13 @@ class GuardMiddleware:
             spans.close()
             request_id_var.reset(token)
             elapsed = time.perf_counter() - start
+            if target[0] in AUDITED_METHODS:
+                # Who called what (Phase 4). One line per data access or tool call, kept apart
+                # from the access log so it can have its own retention (data-handling.md).
+                audit_log.info("audit", extra={
+                    "request_id": request_id, "subject": principal.subject or "anonymous",
+                    "client_id": principal.client_id, "client": key, "method": target[0],
+                    "target": target[1], "status": status_holder["status"]})
             if path != "/metrics":
                 obs.HTTP_REQUESTS.labels(path, str(status_holder["status"])).inc()
                 obs.HTTP_LATENCY.labels(path).observe(elapsed)

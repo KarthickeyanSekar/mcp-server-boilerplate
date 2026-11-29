@@ -6,6 +6,9 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 Remaining: Phase 2 deploy pipeline (needs a hosting target), owner and on-call, 2 weeks of SLOs in production. Phase 3 first paid eval runs (catalog and Redis suites).
 
 ### Added
+- **Authentication (Phase 4, off by default):** OAuth 2.1 resource server per the MCP authorization spec ([decision 0011](docs/decisions/0011-oauth-resource-server.md)). JWT access tokens validated against the issuer's JWKS (asymmetric algorithms, exact issuer, audience bound to `MCP_AUTH_RESOURCE_URL`); protected resource metadata at `/.well-known/oauth-protected-resource`; `WWW-Authenticate` challenges; scopes per request (`catalog:read`, `redis:read`, `redis:write`); rate limits keyed on the user; `mcp_server.audit` log. Staged rollout with `MCP_AUTH_MODE=off|optional|required`. 31 new tests
+
+### Added
 - Zero-downtime rolling deploy on a single Docker VM: `deploy/vm/deploy.sh <tag>` and `deploy/vm/docker-compose.vm.yml` ([decision 0009](docs/decisions/0009-docker-vm-rolling-deploy.md)). Images from GHCR, automatic rollback if new replicas fail health checks; nginx re-resolves replicas through Docker DNS
 - Rate-limit Redis monitoring: a `redis-exporter` in each server stack, `redis` scrape jobs in the shared Prometheus (`targets/redis/*.yml`), `MCPRateLimitRedisDown` and `MCPRedisExporterDown` alerts, and Redis up and memory panels on the dashboard ([runbook](docs/runbook.md#rate-limit-redis-down))
 - Software design document (`docs/software-design-document.md`) and an OWASP pytm model (`docs/threat-modeling/tm.py`) for threat-modeling reviews and tools. `find_products` added to the tool catalog; threats T15 (voice input), T16 (unencrypted internal traffic) and T17 (anonymous Grafana) added to the threat model
