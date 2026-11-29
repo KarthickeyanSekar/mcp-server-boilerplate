@@ -67,6 +67,51 @@ class RedisToolsSettings:
         return self.mode == "readonly"
 
 
+AUTH_MODES = ("off", "optional", "required")
+
+
+@dataclass(frozen=True)
+class AuthSettings:
+    """OAuth 2.1 resource server (decision 0011). `off` keeps today's no-auth behaviour."""
+
+    # off: no auth. optional: tokens are verified when sent; anonymous callers keep
+    # MCP_AUTH_ANONYMOUS_SCOPES (the migration window). required: every MCP request needs a token.
+    mode: str = field(default_factory=lambda: os.getenv("MCP_AUTH_MODE", "off").strip().lower())
+    # Authorization server: exact `iss` value, and where its signing keys are published.
+    issuer: str = field(default_factory=lambda: os.getenv("MCP_AUTH_ISSUER", "").strip())
+    jwks_url: str = field(default_factory=lambda: os.getenv("MCP_AUTH_JWKS_URL", "").strip())
+    # This server's canonical URL, e.g. https://mcp.internal.example.com/mcp. Tokens must carry it
+    # in `aud` (RFC 8707), and it is the `resource` in the protected resource metadata.
+    resource_url: str = field(default_factory=lambda: os.getenv("MCP_AUTH_RESOURCE_URL", "").strip())
+    algorithms: list[str] = field(default_factory=lambda: _list("MCP_AUTH_ALGORITHMS", "RS256,ES256"))
+    # Scopes an anonymous caller gets in `optional` mode. Never includes redis:write.
+    anonymous_scopes: list[str] = field(
+        default_factory=lambda: _list("MCP_AUTH_ANONYMOUS_SCOPES", "catalog:read,redis:read"))
+
+    def __post_init__(self) -> None:
+        if self.mode not in AUTH_MODES:
+            raise ValueError(f"MCP_AUTH_MODE must be one of {', '.join(AUTH_MODES)}; got {self.mode!r}")
+        if self.mode != "off":
+            missing = [n for n, v in (("MCP_AUTH_ISSUER", self.issuer), ("MCP_AUTH_JWKS_URL", self.jwks_url),
+                                      ("MCP_AUTH_RESOURCE_URL", self.resource_url)) if not v]
+            if missing:
+                raise ValueError(f"MCP_AUTH_MODE={self.mode} needs {', '.join(missing)}")
+            for name, url in (("MCP_AUTH_JWKS_URL", self.jwks_url), ("MCP_AUTH_ISSUER", self.issuer)):
+                parts = urlsplit(url)
+                if parts.scheme != "https" and parts.hostname not in ("localhost", "127.0.0.1"):
+                    raise ValueError(f"{name} must use https (got {url!r})")
+
+    @property
+    def enabled(self) -> bool:
+        return self.mode != "off"
+
+    @property
+    def metadata_url(self) -> str:
+        """RFC 9728 well-known URL for resource_url: the path goes after the well-known prefix."""
+        parts = urlsplit(self.resource_url)
+        return f"{parts.scheme}://{parts.netloc}/.well-known/oauth-protected-resource{parts.path.rstrip('/')}"
+
+
 @dataclass(frozen=True)
 class Settings:
     # Reported in MCP serverInfo and /healthz. Defaults to pyproject.toml; CI may override (e.g. 0.5.0-rc.1).
@@ -90,6 +135,7 @@ class Settings:
     downstream_timeout_s: float = field(default_factory=lambda: float(os.getenv("MCP_DOWNSTREAM_TIMEOUT_S", "10")))
     redis_url: str = field(default_factory=lambda: os.getenv("MCP_REDIS_URL", ""))
     redis_tools: RedisToolsSettings = field(default_factory=RedisToolsSettings)
+    auth: AuthSettings = field(default_factory=AuthSettings)
     max_concurrency: int = field(default_factory=lambda: int(os.getenv("MCP_MAX_CONCURRENCY", "64")))
     # Phase 3: response cache for read-only tools (0 disables).
     cache_ttl_s: float = field(default_factory=lambda: float(os.getenv("MCP_CACHE_TTL_S", "30")))

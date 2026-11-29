@@ -22,3 +22,6 @@ When a tool adds a field that may hold personal data, add its name to `REDACT_KE
 
 ## Secrets
 Secrets come from environment variables injected by the secret manager. None are stored in code or in the image, and none are ever returned to clients.
+
+## Audit log
+`mcp_server.audit` (decision 0011) records one line per `tools/call`, `resources/read` and `prompts/get`: request ID, subject (`sub`), OAuth client ID, client key (IP), method, tool/resource name and HTTP status. No arguments, values or tokens. The subject is personal data when it identifies a person: route this logger to a store with access control, and keep it as long as security investigations need (proposed: 1 year), separately from the access log.

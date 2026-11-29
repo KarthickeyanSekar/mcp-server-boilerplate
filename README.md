@@ -157,6 +157,12 @@ All settings come from environment variables, read in [config.py](src/mcp_server
 | **Network** | | |
 | `MCP_HOST` | `127.0.0.1` | Bind address. Use `0.0.0.0` only inside a private network or container. |
 | `MCP_PORT` | `8000` | Port |
+| `MCP_AUTH_MODE` | `off` | `off`, `optional` (verify tokens when sent, anonymous keeps `MCP_AUTH_ANONYMOUS_SCOPES`) or `required`. [Decision 0011](docs/decisions/0011-oauth-resource-server.md) |
+| `MCP_AUTH_ISSUER` | empty | Authorization server issuer (exact `iss`). Required unless mode is `off`. |
+| `MCP_AUTH_JWKS_URL` | empty | Issuer's JWKS URL (https). Required unless mode is `off`. |
+| `MCP_AUTH_RESOURCE_URL` | empty | This server's URL as clients call it; must be the token `aud`. Required unless mode is `off`. |
+| `MCP_AUTH_ALGORITHMS` | `RS256,ES256` | Accepted token signature algorithms (asymmetric only) |
+| `MCP_AUTH_ANONYMOUS_SCOPES` | `catalog:read,redis:read` | Scopes anonymous callers keep in `optional` mode; never `redis:write` |
 | `MCP_ALLOWED_HOSTS` | `localhost:*,127.0.0.1:*` | Allowed `Host` headers, comma-separated |
 | `MCP_ALLOWED_ORIGINS` | `http://localhost,http://127.0.0.1` | Allowed `Origin` headers. Requests without an Origin (non-browser clients) are allowed. |
 | `MCP_TRUSTED_PROXIES` | empty | Proxy IPs whose `X-Forwarded-For` is trusted |

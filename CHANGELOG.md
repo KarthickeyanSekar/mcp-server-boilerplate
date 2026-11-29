@@ -3,20 +3,19 @@
 All notable changes are listed here. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: [SemVer](https://semver.org/) (see [docs/versioning.md](docs/versioning.md)).
 
 ## [Unreleased]
-Remaining: Phase 2 deploy pipeline (needs a hosting target), owner and on-call, 2 weeks of SLOs in production. Phase 3 first paid eval runs (catalog and Redis suites).
+Remaining: Phase 2 owner and on-call, 2 weeks of SLOs in production. Phase 3 first paid eval runs (catalog and Redis suites).
 
 ### Added
+- **Authentication (Phase 4, off by default):** OAuth 2.1 resource server per the MCP authorization spec ([decision 0011](docs/decisions/0011-oauth-resource-server.md)). JWT access tokens validated against the issuer's JWKS (asymmetric algorithms, exact issuer, audience bound to `MCP_AUTH_RESOURCE_URL`); protected resource metadata at `/.well-known/oauth-protected-resource`; `WWW-Authenticate` challenges; scopes per request (`catalog:read`, `redis:read`, `redis:write`); rate limits keyed on the user; `mcp_server.audit` log. Staged rollout with `MCP_AUTH_MODE=off|optional|required`. 31 new tests
 - CI/CD: CI publishes every green `main` build to GHCR (`ghcr.io/<owner>/mcp-server:<short-sha>`, `:main`); new `Deploy` workflow rolls it out to the Docker VM over SSH (pinned host key, short-lived pull token, `production` environment). Manual runs deploy or roll back to any tag
-
-### Fixed
-- Rolling deploys no longer drop requests: nginx retries a failed or cut-off request on another replica (`non_idempotent`, safe while all tools are read-only; 4 tries; `max_fails=0`), and old replicas are stopped in place instead of being disconnected from the network, which hung their in-flight requests
-
-### Added
 - Zero-downtime rolling deploy on a single Docker VM: `deploy/vm/deploy.sh <tag>` and `deploy/vm/docker-compose.vm.yml` ([decision 0009](docs/decisions/0009-docker-vm-rolling-deploy.md)). Images from GHCR, automatic rollback if new replicas fail health checks; nginx re-resolves replicas through Docker DNS
 - Rate-limit Redis monitoring: a `redis-exporter` in each server stack, `redis` scrape jobs in the shared Prometheus (`targets/redis/*.yml`), `MCPRateLimitRedisDown` and `MCPRedisExporterDown` alerts, and Redis up and memory panels on the dashboard ([runbook](docs/runbook.md#rate-limit-redis-down))
 - Software design document (`docs/software-design-document.md`) and an OWASP pytm model (`docs/threat-modeling/tm.py`) for threat-modeling reviews and tools. `find_products` added to the tool catalog; threats T15 (voice input), T16 (unencrypted internal traffic) and T17 (anonymous Grafana) added to the threat model
 - Traffic dashboard: Grafana `deploy/observability/grafana/dashboards/mcp-traffic.json` (by tool, rejections, latency, cache, quota). Traffic by client from the access logs ([runbook](docs/runbook.md#dashboard))
 - Shared observability stack `deploy/observability/` ([decision 0010](docs/decisions/0010-shared-observability-stack.md)): one Prometheus and Grafana for every MCP server instead of one per server. Servers are added as scrape targets in `targets/*.yml` (no restart) with a `service` label; the dashboard gets an **MCP server** filter and alerts fire per server and name it. `docker-compose.local.yml` keeps the one-laptop setup
+
+### Fixed
+- Rolling deploys no longer drop requests: nginx retries a failed or cut-off request on another replica (`non_idempotent`, safe while all tools are read-only; 4 tries; `max_fails=0`), and old replicas are stopped in place instead of being disconnected from the network, which hung their in-flight requests
 
 ### Changed
 - Grafana in `deploy/observability/` now requires a login (threat T17): anonymous access and sign-up are off, and the admin password comes from `deploy/observability/.env` (`GF_ADMIN_PASSWORD`; compose refuses to start without it). Grafana keeps its data in a volume, so added accounts survive restarts
