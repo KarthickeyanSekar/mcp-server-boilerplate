@@ -17,4 +17,5 @@ Prometheus and Grafana shipped as an `observability` profile inside each server'
 - Real target files hold private addresses, so `targets/*.yml` is git-ignored; only `servers.yml.example` is committed.
 - Upgrading Grafana or the dashboard is one deploy, not one per server.
 - The `observability` compose profile is gone. Anyone using `--profile observability` must switch to the separate stack (see the runbook).
+- Each server stack runs a `redis_exporter` for its rate-limit Redis; the shared Prometheus scrapes it from `targets/redis/`. The rate-limit Redis itself stays per stack: it is in the request path and its keys carry no server name.
 - Traces: point every server's `OTEL_EXPORTER_OTLP_ENDPOINT` at one shared collector, for the same reasons.

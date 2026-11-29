@@ -22,3 +22,20 @@ scrape_configs:
     relabel_configs:
       - target_label: service
         replacement: local
+
+  # Each stack's rate-limit Redis, through its redis_exporter (:9121). One file per server
+  # in targets/redis/, with the same `service` label as that server's mcp targets.
+  - job_name: redis
+    file_sd_configs:
+      - files: [/etc/prometheus/targets/redis/*.yml]
+        refresh_interval: 1m
+
+  # Local dev only: the exporter in deploy/docker-compose.yml.
+  - job_name: redis-local
+    dns_sd_configs:
+      - names: [redis-exporter]
+        type: A
+        port: 9121
+    relabel_configs:
+      - target_label: service
+        replacement: local

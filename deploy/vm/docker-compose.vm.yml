@@ -4,6 +4,8 @@
 services:
   redis:
     restart: unless-stopped
+  redis-exporter:
+    restart: unless-stopped
   mcp:
     pull_policy: missing
     restart: unless-stopped

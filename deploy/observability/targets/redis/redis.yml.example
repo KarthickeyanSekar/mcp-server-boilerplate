@@ -1,0 +1,6 @@
+# Copy to targets/redis/<name>.yml on the monitoring host. One redis_exporter per server stack;
+# use the same `service` label as that server's entry in targets/<name>.yml.
+- targets: ["10.0.1.11:9121"]
+  labels:
+    service: catalog
+    env: prod
