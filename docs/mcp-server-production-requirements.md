@@ -99,7 +99,7 @@ There is no user identity, so limits key on **client IP / session ID**.
 - [ ] Metrics: request rate, error rate, p50/p95/p99 latency per tool, 429 count, active sessions
 - [ ] Distributed tracing (OpenTelemetry) through to downstream services
 - [ ] Alerts: error rate > 2%, p95 latency over SLO, 429 spike, instance down
-- [ ] Dashboard for traffic by tool and by IP (spot abuse fast with no auth)
+- [x] Dashboard for traffic by tool and by IP (spot abuse fast with no auth)
 
 ---
 

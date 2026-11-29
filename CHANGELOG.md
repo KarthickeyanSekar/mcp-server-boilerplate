@@ -3,7 +3,11 @@
 All notable changes are listed here. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: [SemVer](https://semver.org/) (see [docs/versioning.md](docs/versioning.md)).
 
 ## [Unreleased]
-Remaining: Phase 2 deploy pipeline (needs a hosting target), dashboard, owner and on-call, 2 weeks of SLOs in production. Phase 3 first paid eval runs (catalog and Redis suites).
+Remaining: Phase 2 deploy pipeline (needs a hosting target), owner and on-call, 2 weeks of SLOs in production. Phase 3 first paid eval runs (catalog and Redis suites).
+
+### Added
+- Traffic dashboard: Grafana `deploy/grafana/dashboards/mcp-traffic.json` (by tool, rejections, latency, cache, quota) and an opt-in `observability` compose profile with Prometheus (scrapes every replica, loads the alert rules) and Grafana. Traffic by client from the access logs ([runbook](docs/runbook.md#dashboard))
+- Compose project is named `mcp-server` (containers `mcp-server-*`, image `mcp-server:local`) instead of taking the folder name `deploy`
 
 ### Added
 - `CLAUDE.md`: project rules and coding standards for Claude Code
