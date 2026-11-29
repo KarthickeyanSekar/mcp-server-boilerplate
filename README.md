@@ -16,6 +16,8 @@ cp .env.example .env          # adjust settings if needed
 .venv/bin/python evals/run_evals.py --dry-run   # validate the model eval set (free)
 ```
 
+To click through the tools in a UI, see [Testing with MCP Inspector](#testing-with-mcp-inspector).
+
 In VS Code, use the **Run and Debug** panel: "MCP server (local)", "Tests (all)" and others are defined in `.vscode/launch.json`.
 
 **Production-shaped stack** (2 instances, Redis, nginx on port 8080):
@@ -51,6 +53,29 @@ What to configure, in order. Settings are environment variables (see [Configurat
 | 15 | Production | Build identity | `docker build --build-arg MCP_BUILD_ID=$(git rev-parse --short HEAD) .` | Recommended |
 | 16 | Production | Observability | `OTEL_EXPORTER_OTLP_ENDPOINT`; scrape `/metrics`; load [prometheus-alerts.yml](deploy/observability/prometheus-alerts.yml) and the [Grafana dashboard](deploy/observability/grafana/dashboards/mcp-traffic.json), or run the shared stack in [deploy/observability/](deploy/observability/) | Recommended |
 | 17 | Production | Cost cap | `MCP_DOWNSTREAM_DAILY_QUOTA` before connecting a paid API | Yes, if a paid API is used |
+
+## Testing with MCP Inspector
+
+[MCP Inspector](https://github.com/modelcontextprotocol/inspector) is the reference client for poking at an MCP server. It needs Node `^22.23.4 || ^24.22.1 || >=26.12.1`. Start the server (`.venv/bin/mcp-server`), then:
+
+```bash
+# Web UI: pick "local" in the server list and press Connect
+npx @modelcontextprotocol/inspector@2.17.0 --config mcp-inspector.json
+
+# CLI: list the tools, then call one
+npx @modelcontextprotocol/inspector@2.17.0 --cli --config mcp-inspector.json --server local --method tools/list
+npx @modelcontextprotocol/inspector@2.17.0 --cli --config mcp-inspector.json --server local \
+  --method tools/call --tool-name get_product --tool-arg sku=SKU-1001
+```
+
+[`mcp-inspector.json`](mcp-inspector.json) has two servers: `local` (`http://127.0.0.1:8000/mcp`) and `docker-stack` (nginx at `http://localhost:8080/mcp`). `--config` opens it read-only, so Inspector never writes to the file.
+
+**Use the config file rather than pasting the URL.** Each entry sets `"protocolEra": "modern"`, so Inspector speaks this server's current protocol, `2026-07-28` ([decision 0005](docs/decisions/0005-mcp-2026-07-28.md)). With a bare `--server-url`, Inspector defaults to the legacy era (`2025-11-25`). The server still answers, but you're testing the fallback path rather than the one current clients use. To check that fallback on purpose, add `--protocol-era legacy`.
+
+Notes:
+- In CLI mode, a tool that returns `isError: true` exits with code `5` and prints the server's error message. That makes it handy for quick scripted checks.
+- With `MCP_AUTH_MODE=required`, the web UI can run the OAuth flow against your authorization server. In the CLI, add `--header "Authorization: Bearer <token>"` to the commands above. The web UI won't take `--header` together with `--config`, so there you'd use the OAuth flow or an ad-hoc `--server-url` with `--protocol-era modern`. Inspector keeps tokens in your OS keychain ([its secret storage docs](https://github.com/modelcontextprotocol/inspector/blob/main/docs/secret-storage.md)). Don't commit tokens into `mcp-inspector.json`.
+- The Host and Origin checks pass unchanged, because Inspector's backend calls `127.0.0.1` or `localhost`. If you get a `403` or `421`, see the error table under Postman below.
 
 ## Testing with Postman
 
