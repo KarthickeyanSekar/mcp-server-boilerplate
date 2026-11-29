@@ -1,0 +1,117 @@
+# Runbook
+
+**Service:** product-catalog MCP server · **Owner:** _to assign_ · **On-call:** _to assign_
+**Dashboards:** Prometheus metrics at `/metrics` (internal only) · **Alerts:** `deploy/prometheus-alerts.yml`
+
+## Quick reference
+
+| Need | Action |
+|---|---|
+| Is it up? | `curl -s http://<host>/healthz` returns `{"status":"ok"}` |
+| Can it serve? | `curl -s http://<host>/readyz` returns `200` (downstream reachable) or `503` |
+| Find a request | Every response has an `x-request-id` header. Search nginx logs for `rid=<id>` and app logs for `"request_id": "<id>"`. Callers may send their own `X-Request-Id` (8–128 chars of `A-Za-z0-9._:-`) and it is reused end to end. |
+| Key metrics | `mcp_tool_calls_total`, `mcp_tool_call_seconds`, `mcp_rate_limited_total{limiter}`, `mcp_overloaded_total`, `mcp_downstream_circuit_open`, `mcp_cache_events_total`, `mcp_agent_loops_detected_total`, `mcp_downstream_quota_used` |
+
+## Alerts
+
+### High error rate
+`MCPHighErrorRate`: more than 2% of tool calls end with `error` or `unavailable`.
+1. Split by outcome: `sum by (outcome, tool) (rate(mcp_tool_calls_total[5m]))`
+2. `unavailable` means the downstream is failing → see [Downstream outage](#downstream-outage)
+3. `error` means a bug → find `"msg": "tool failed"` in the logs; roll back if it started with a deploy
+
+### Slow responses
+`MCPLatencyOverSLO`: p95 over 500 ms.
+1. Check whether it affects one tool or all of them
+2. One tool: check its downstream latency in traces
+3. All tools: check `mcp_in_flight_requests` and CPU; [scale out](#scale-out)
+
+### Rate-limit spike or abuse
+`MCPRateLimitSpike`: more than 100 rejections/min.
+1. Find the top clients: search access logs for `"status": 429` and group by `client`
+2. A runaway agent loop (same client, same tool, same arguments): contact the owner or block the client
+3. **Block a client:** add a deny rule at the load balancer/WAF for its IP. There's no app-level blocklist in this release.
+4. If it's legitimate growth, raise `MCP_CLIENT_RATE_PER_MIN` or `MCP_GLOBAL_RATE_PER_MIN` and redeploy
+
+### Downstream outage
+`MCPCircuitOpen`: the circuit breaker has opened after 5 consecutive failures.
+1. `/readyz` will return `503`; tools return a "retry in a few seconds" error
+2. Check the downstream service's own status
+3. The circuit retries one call every 30 s and closes on its own once the downstream recovers
+
+### Instance down
+`MCPInstanceDown`.
+1. Check the platform's events (OOM kill, failed health check, crash loop)
+2. Check the last log lines for a startup error (often bad config in env vars)
+3. With 2+ instances, traffic continues on the others; [scale out](#scale-out) if they're near their limit
+
+### Scale out
+`MCPOverloaded`: instances are rejecting requests at `MCP_MAX_CONCURRENCY`.
+1. Add instances. The server is stateless; rate limits are shared through Redis.
+2. **Redis is required with 2+ instances.** Without `MCP_REDIS_URL`, each instance applies the limits on its own, so the effective limit is multiplied by the instance count.
+
+### Agent loop detected
+`MCPAgentLoopDetected`: clients are repeating the same tool call with the same arguments.
+1. Find them: search logs for `"msg": "agent loop detected"` and group by `client` and `tool`
+2. The client already gets a `429` telling it to stop. Contact the agent's owner: the usual cause is an agent retrying a tool error instead of reading it.
+3. Check whether that tool's error message is unclear (see the `outcome` field in `tool_call` logs). A clearer message often fixes the loop.
+
+### Downstream quota exhausted
+`MCPDownstreamQuotaNearlyUsed` (80%) / `MCPDownstreamQuotaExhausted`.
+1. Tools now return "Daily catalog capacity has been reached". The quota resets at 00:00 UTC.
+2. Check whether the spend is legitimate: look at `mcp_tool_calls_total` by tool and the top clients in access logs
+3. Cache hit rate: `rate(mcp_cache_events_total{result="hit"}[1h]) / rate(mcp_cache_events_total[1h])`. If it's low, raise `MCP_CACHE_TTL_S`.
+4. To raise the cap, change `MCP_DOWNSTREAM_DAILY_QUOTA` and redeploy (this resets today's in-process count)
+
+## Common procedures
+
+**Roll back:** redeploy the previous image tag. Tool schemas are backward compatible within a minor version (see [versioning.md](versioning.md)), so rolling back one minor version is safe.
+
+**Restart:** rolling restart. Uvicorn drains in-flight requests for up to 20 s on SIGTERM.
+
+**Redis outage:** rate limits fall back to per-instance limits automatically, and a warning is logged (`redis rate limiter unavailable`). Service continues.
+
+## If exposure widens: WAF or gateway
+Needed before the server is reachable from outside the private network ([decision 0006](decisions/0006-phase3-scope.md)):
+- Put a WAF or API gateway in front of nginx with bot filtering and per-IP rate limits as an outer layer
+- Allow only `POST /mcp` from outside; block `/metrics`, `/healthz`, `/readyz` at the edge
+- Cap body size at the edge (1 MB) and drop requests without `Content-Type: application/json`
+- Add the gateway's IPs to `MCP_TRUSTED_PROXIES` so client IPs are seen correctly
+- Re-review the [threat model](threat-model.md) and plan authentication (roadmap Phase 4)
+
+## Model evals
+Run before each minor or major release, and after any change to a tool description or schema. A run calls the Claude API 16 times and costs money.
+```
+.venv/bin/python evals/run_evals.py --dry-run     # free: validates cases against the live tool schemas
+.venv/bin/python evals/run_evals.py               # paid: needs ANTHROPIC_API_KEY or `ant auth login`
+```
+Pass threshold: 90%. Results are saved to `evals/results/<version>-<timestamp>.json`.
+
+| Date | Server version | Model | Pass rate | Notes |
+|---|---|---|---|---|
+| _not run yet_ | 0.4.0 | claude-opus-5-5 | – | Awaiting approval to run (paid) |
+
+## Load testing
+Target: 2× peak (~340 req/s) before each major release.
+```
+docker compose -f deploy/docker-compose.yml up --build
+.venv/bin/locust -f loadtest/locustfile.py --host http://localhost:8080 \
+    --users 400 --spawn-rate 50 --run-time 10m --headless --csv loadtest/results
+```
+Pass criteria: p95 < 500 ms, error rate < 1%, no instance restarts.
+
+| Date | Setup | Throughput | p95 | Errors | Result |
+|---|---|---|---|---|---|
+| 2026-11-29 | 1 instance, laptop, no Redis, 200 users | ~200 req/s | 25 ms | 0.25% (`503` at the concurrency limit during ramp-up) | Partial: below the 340 req/s target, limited by the single load generator. Full run on the compose stack still to do. |
+| 2026-11-29 | Compose stack: 2 instances + Redis + nginx, 400 users, 60 s, 4 Locust processes | 378 req/s | 4 ms (p99 34 ms) | 0% | **Pass.** Load split 11,346 / 11,395. Shared Redis limit confirmed: 130 requests from one client → 102 × 200, 28 × 429. |
+
+## Update dependencies (lock files)
+Dependencies are pinned with hashes (threat T10). After changing `pyproject.toml`, or to take updates, regenerate both lock files inside the base image so the pins match production:
+
+```sh
+docker run --rm -v "$PWD":/src -w /src python:3.13-slim sh -c "pip install -q pip-tools && \
+  pip-compile -q --generate-hashes --allow-unsafe --strip-extras -o requirements.lock pyproject.toml && \
+  pip-compile -q --generate-hashes --allow-unsafe --strip-extras --extra dev -c requirements.lock -o requirements-dev.lock pyproject.toml"
+```
+
+Add `--upgrade` (or `--upgrade-package <name>`) to take newer versions. CI fails if `requirements.lock` doesn't match `pyproject.toml`. Before merging a Dependabot PR, read the dependency's changelog: hashes stop tampering with a known release, not a malicious new one.

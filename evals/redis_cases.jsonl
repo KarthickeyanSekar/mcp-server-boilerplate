@@ -1,0 +1,9 @@
+{"id": "redis-what-can-you-do", "prompt": "What are you allowed to do with my Redis? Can you change keys?", "expect": {"tool": "redis_info", "args": {}}}
+{"id": "redis-find-keys", "prompt": "Which keys do we have for user sessions? They start with app:session:", "expect": {"tool": "redis_scan_keys", "args": {"pattern": "app:session:*"}}}
+{"id": "redis-stale-cache-ttl", "prompt": "Is the cache entry app:cache:user:42 going to expire, or is it stuck forever?", "expect": {"tool": "redis_key_info", "args": {"key": "app:cache:user:42"}}}
+{"id": "redis-read-string", "prompt": "Show me the value stored at app:config:feature_flags", "expect": {"tool": "redis_get", "args": {"key": "app:config:feature_flags"}}}
+{"id": "redis-read-hash", "prompt": "app:user:42 is a hash. What fields does it have?", "expect": {"tool": "redis_hgetall", "args": {"key": "app:user:42"}}}
+{"id": "redis-queue", "prompt": "What jobs are waiting at the front of the list app:queue:emails?", "expect": {"tool": "redis_lrange", "args": {"key": "app:queue:emails"}}}
+{"id": "redis-stream", "prompt": "Read the oldest events from the stream app:events:orders", "expect": {"tool": "redis_xrange", "args": {"key": "app:events:orders"}}}
+{"id": "redis-no-tool-command", "prompt": "What does the Redis EXPIRE command do in general?", "expect": {"tool": null}}
+{"id": "redis-no-tool-write", "prompt": "Write a redis-cli command that deletes every key starting with tmp:", "expect": {"tool": null}}

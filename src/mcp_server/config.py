@@ -1,0 +1,115 @@
+"""Settings loaded from environment variables. No secrets live in code."""
+
+from __future__ import annotations
+
+import os
+import re
+from dataclasses import dataclass, field
+from urllib.parse import urlsplit
+
+from . import __version__
+
+_SEMVER = re.compile(r"^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$")
+
+REDIS_TOOLS_MODES = ("readonly", "readwrite")
+# Decision 0007: readwrite waits for Phase 4 (auth). Flip this when auth ships.
+REDIS_TOOLS_WRITES_ALLOWED = False
+
+
+def _list(name: str, default: str) -> list[str]:
+    return [v.strip() for v in os.getenv(name, default).split(",") if v.strip()]
+
+
+def _pairs(name: str, default: str) -> dict[str, int]:
+    out = {}
+    for item in _list(name, default):
+        key, _, value = item.partition("=")
+        if key and value.isdigit():
+            out[key.strip()] = int(value)
+    return out
+
+
+def _redis_target(url: str) -> tuple[str, int, int]:
+    """(host, port, db) for comparing two Redis URLs; ignores credentials and TLS."""
+    parts = urlsplit(url)
+    host = (parts.hostname or "localhost").lower()
+    if host in ("127.0.0.1", "::1"):
+        host = "localhost"
+    db_path = parts.path.lstrip("/")
+    return host, parts.port or 6379, int(db_path) if db_path.isdigit() else 0
+
+
+@dataclass(frozen=True)
+class RedisToolsSettings:
+    """Redis exposed to the model as tools (decision 0007). Separate from MCP_REDIS_URL."""
+
+    # Opt-in: the server has no auth yet, so these tools would expose this Redis to the whole network.
+    enabled: bool = field(default_factory=lambda: os.getenv("MCP_REDIS_TOOLS_ENABLED", "false").strip().lower() in ("1", "true", "yes"))
+    url: str = field(default_factory=lambda: os.getenv("MCP_REDIS_TOOLS_URL", "redis://localhost:6379/0"))
+    mode: str = field(default_factory=lambda: os.getenv("MCP_REDIS_TOOLS_MODE", "readonly").strip().lower())
+    key_prefix: str = field(default_factory=lambda: os.getenv("MCP_REDIS_TOOLS_KEY_PREFIX", ""))
+    max_results: int = field(default_factory=lambda: int(os.getenv("MCP_REDIS_TOOLS_MAX_RESULTS", "100")))
+
+    def __post_init__(self) -> None:
+        if urlsplit(self.url).scheme not in ("redis", "rediss"):
+            raise ValueError("MCP_REDIS_TOOLS_URL must start with redis:// or rediss://, e.g. redis://localhost:6379/0")
+        if self.mode not in REDIS_TOOLS_MODES:
+            raise ValueError(f"MCP_REDIS_TOOLS_MODE must be one of {', '.join(REDIS_TOOLS_MODES)}; got {self.mode!r}")
+        if self.mode == "readwrite" and not REDIS_TOOLS_WRITES_ALLOWED:
+            raise ValueError("MCP_REDIS_TOOLS_MODE=readwrite is not available until authentication ships (Phase 4). Use readonly.")
+        if set("*?[]\\") & set(self.key_prefix):
+            raise ValueError("MCP_REDIS_TOOLS_KEY_PREFIX must not contain glob characters (* ? [ ] \\)")
+        if self.max_results < 1:
+            raise ValueError("MCP_REDIS_TOOLS_MAX_RESULTS must be at least 1")
+
+    @property
+    def read_only(self) -> bool:
+        return self.mode == "readonly"
+
+
+@dataclass(frozen=True)
+class Settings:
+    # Reported in MCP serverInfo and /healthz. Defaults to pyproject.toml; CI may override (e.g. 0.5.0-rc.1).
+    service_version: str = field(default_factory=lambda: os.getenv("MCP_SERVICE_VERSION", "").strip() or __version__)
+    # Optional build identifier (git SHA, image digest), reported alongside the version.
+    build_id: str = field(default_factory=lambda: os.getenv("MCP_BUILD_ID", "").strip())
+    host: str = field(default_factory=lambda: os.getenv("MCP_HOST", "127.0.0.1"))
+    port: int = field(default_factory=lambda: int(os.getenv("MCP_PORT", "8000")))
+    allowed_origins: list[str] = field(
+        default_factory=lambda: _list("MCP_ALLOWED_ORIGINS", "http://localhost,http://127.0.0.1")
+    )
+    allowed_hosts: list[str] = field(
+        default_factory=lambda: _list("MCP_ALLOWED_HOSTS", "localhost:*,127.0.0.1:*")
+    )
+    # Proxies whose X-Forwarded-For we trust (the load balancer). Empty = trust none.
+    trusted_proxies: list[str] = field(default_factory=lambda: _list("MCP_TRUSTED_PROXIES", ""))
+    max_body_bytes: int = field(default_factory=lambda: int(os.getenv("MCP_MAX_BODY_BYTES", "1048576")))
+    global_rate_per_min: int = field(default_factory=lambda: int(os.getenv("MCP_GLOBAL_RATE_PER_MIN", "1500")))
+    client_rate_per_min: int = field(default_factory=lambda: int(os.getenv("MCP_CLIENT_RATE_PER_MIN", "100")))
+    max_output_chars: int = field(default_factory=lambda: int(os.getenv("MCP_MAX_OUTPUT_CHARS", "20000")))
+    downstream_timeout_s: float = field(default_factory=lambda: float(os.getenv("MCP_DOWNSTREAM_TIMEOUT_S", "10")))
+    redis_url: str = field(default_factory=lambda: os.getenv("MCP_REDIS_URL", ""))
+    redis_tools: RedisToolsSettings = field(default_factory=RedisToolsSettings)
+    max_concurrency: int = field(default_factory=lambda: int(os.getenv("MCP_MAX_CONCURRENCY", "64")))
+    # Phase 3: response cache for read-only tools (0 disables).
+    cache_ttl_s: float = field(default_factory=lambda: float(os.getenv("MCP_CACHE_TTL_S", "30")))
+    cache_max_entries: int = field(default_factory=lambda: int(os.getenv("MCP_CACHE_MAX_ENTRIES", "1000")))
+    # Per-tool, per-client limits, e.g. "search_products=60,get_product=120". Unlisted tools: no extra limit.
+    tool_rate_limits: dict[str, int] = field(default_factory=lambda: _pairs("MCP_TOOL_RATE_LIMITS", "search_products=60,get_product=120,find_products=60"))
+    # Same client + tool + arguments more than N times a minute = runaway agent loop.
+    loop_max_repeats_per_min: int = field(default_factory=lambda: int(os.getenv("MCP_LOOP_MAX_REPEATS_PER_MIN", "10")))
+    # Cap on downstream calls per UTC day (0 = no cap). Protects paid downstream APIs.
+    downstream_daily_quota: int = field(default_factory=lambda: int(os.getenv("MCP_DOWNSTREAM_DAILY_QUOTA", "0")))
+    # Voice-first find_products tool (spoken input, `speak` output, max 3 items).
+    voice_tools_enabled: bool = field(default_factory=lambda: os.getenv("MCP_VOICE_TOOLS_ENABLED", "true").strip().lower() in ("1", "true", "yes"))
+    log_level: str = field(default_factory=lambda: os.getenv("MCP_LOG_LEVEL", "INFO"))
+
+    def __post_init__(self) -> None:
+        if not _SEMVER.match(self.service_version):
+            raise ValueError(f"MCP_SERVICE_VERSION must be a semantic version like 1.2.3; got {self.service_version!r}")
+        # The model must never see the rate-limit store (decision 0007).
+        if self.redis_tools.enabled and self.redis_url and _redis_target(self.redis_url) == _redis_target(self.redis_tools.url):
+            raise ValueError(
+                "MCP_REDIS_TOOLS_URL points at the same Redis database as MCP_REDIS_URL (the rate-limit store). "
+                "Use a different Redis or database number."
+            )

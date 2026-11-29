@@ -1,0 +1,125 @@
+# Changelog
+
+All notable changes are listed here. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: [SemVer](https://semver.org/) (see [docs/versioning.md](docs/versioning.md)).
+
+## [Unreleased]
+Remaining: Phase 2 deploy pipeline (needs a hosting target), dashboard, owner and on-call, 2 weeks of SLOs in production. Phase 3 first paid eval runs (catalog and Redis suites).
+
+### Added
+- **Voice-first `find_products` tool** (on by default: `MCP_VOICE_TOOLS_ENABLED`): takes the user's words as spoken, understands spoken numbers and price limits ("under twenty five bucks"), stock intent and misheard names (fuzzy matching), and answers in one call with a read-aloud `speak` sentence, at most 3 items and spoken prices. Errors are worded to be spoken. Per-tool rate limit of 60/min. 3 voice eval cases, 15 new tests (100 total)
+
+## [0.6.0] - 2026-11-29
+Redis tools, prompts and resources. Nothing breaking: the Redis tools are off by default, so the default tool list is unchanged.
+
+### Added
+- **Redis tools** (opt-in: `MCP_REDIS_TOOLS_ENABLED=true`; [decision 0007](docs/decisions/0007-redis-tools.md)): `redis_info`, `redis_scan_keys`, `redis_key_info`, `redis_get`, `redis_hgetall`, `redis_lrange`, `redis_xrange`. Read-only, confined to the key prefix, capped, with errors that name the right tool. Each Redis call has a trace span.
+- **MCP prompts and resources** ([decision 0008](docs/decisions/0008-prompts-and-resources.md)): `catalog://categories` and `find_product` always; `redis://keys/{key}` and `debug_redis_key` with the Redis tools
+- Threats T13 (network exposure of the Redis tools) and T14 (prompt injection through Redis values)
+- **Redis eval suite**: 9 cases in `evals/redis_cases.jsonl` (2 where no tool should be called); run with `python evals/run_evals.py --suite redis`. Offline validation runs in CI.
+- VS Code launch configuration "MCP server (with Redis tools)"
+- 22 new tests
+
+### Changed
+- `docs/architecture.md` covers the Redis layers, prompts and resources, strict validation and tracing
+
+## [0.5.0] - 2026-11-29
+Strict tool arguments, runtime version settings, and the config for Redis tools ([decision 0007](docs/decisions/0007-redis-tools.md)).
+
+### Breaking
+- **Tool calls with unknown arguments are now rejected** with `isError: true`, naming the unexpected and allowed arguments. They used to be ignored without notice. Every tool's input schema now publishes `additionalProperties: false`.
+- **Validation error text changed**: `Invalid arguments for <tool>: <field>: <rule>. Fix the arguments and call the tool again.` It no longer includes Pydantic's raw output, model names or the rejected values.
+
+### Added
+- `MCP_SERVICE_VERSION` (defaults to `pyproject.toml`; must be semver) and `MCP_BUILD_ID`, reported in MCP `serverInfo`, on `/healthz` and as OpenTelemetry `service.version`. The Dockerfile takes `--build-arg MCP_BUILD_ID`.
+- Redis tools config (`MCP_REDIS_TOOLS_URL`, `_MODE`, `_KEY_PREFIX`, `_MAX_RESULTS`), checked at startup. `readwrite` is rejected until Phase 4, and the server refuses to start if the tools Redis is the rate-limit Redis. The tools themselves are not built yet.
+- **Tracing covers the whole request**: a server span per HTTP request continues the client's trace from `traceparent`, tool spans are its children, and each downstream call has its own span (`downstream.search`, `downstream.get`). Cache hits make no downstream span.
+- **Supply-chain controls (threat T10)**: `requirements.lock` and `requirements-dev.lock` with exact versions and hashes, installed with `--require-hashes` in CI and the image; CI fails on a stale lock; base image pinned by digest; Actions pinned by commit SHA; Dependabot for pip, Docker and Actions. How to update: [runbook](docs/runbook.md#update-dependencies-lock-files).
+- 20 new tests (67 total)
+
+### Changed
+- `requirements.txt` now just points at `requirements-dev.lock`
+
+### Fixed
+- Tracing ignored `OTEL_SERVICE_NAME`; it is now respected (default `mcp-server`)
+
+## [0.4.0] - 2026-11-29
+Roadmap **Phase 3 (quality and scale)** ([decision 0006](docs/decisions/0006-phase3-scope.md)).
+
+### Added
+- **Response cache** for read-only tools: TTL + LRU, 30 s / 1,000 entries (`MCP_CACHE_TTL_S`, `MCP_CACHE_MAX_ENTRIES`); caches not-found results too
+- **Per-tool rate limits** per client (`MCP_TOOL_RATE_LIMITS`, default `search_products=60,get_product=120`)
+- **Runaway agent-loop detection**: same client + tool + arguments over `MCP_LOOP_MAX_REPEATS_PER_MIN` (10) → `429` with a stop message
+- **Daily downstream quota** (`MCP_DOWNSTREAM_DAILY_QUOTA`, off by default) returning an actionable tool error when exhausted
+- **Request ID correlation**: a valid caller `X-Request-Id` is reused, otherwise one is minted (by nginx or the app); it is on every log line, trace span and the response header. nginx now logs it (`rid=`).
+- **Model eval set**: 16 cases (`evals/cases.jsonl`), runner (`evals/run_evals.py`, `claude-opus-5-5`, 90% threshold, refusal fallback enabled), offline validation tests
+- Metrics: `mcp_cache_events_total`, `mcp_agent_loops_detected_total`, `mcp_downstream_quota_used`, `mcp_downstream_quota_limit`, `mcp_downstream_quota_rejected_total`
+- Alerts: agent loop detected, quota at 80%, quota exhausted
+- Runbook sections: agent loops, quota, WAF/gateway setup, model evals
+- 12 new tests (47 total)
+
+### Changed
+- `mcp_rate_limited_total` gained a `tool` label value
+- Tools take an optional MCP `Context` (not visible in tool schemas)
+
+Tool names, input schemas and output schemas are unchanged.
+
+## [0.3.0] - 2026-11-29
+Conformance with **MCP specification 2026-07-28** ([decision 0005](docs/decisions/0005-mcp-2026-07-28.md)).
+
+### Added
+- Tools publish an `outputSchema` and return `structuredContent`, plus a serialized JSON text block
+- Cache hints on `tools/list` and `server/discover`: `ttlMs: 300000`, `cacheScope: "public"`
+- Check that the `MCP-Protocol-Version` header matches the `_meta` envelope in both directions (`400`, `-32020`)
+- 10 conformance tests: `server/discover`, cache hints, structured output, header mismatches, `ping` removed, `405` on GET/DELETE, no session ID, legacy-era client (35 tests total)
+- Load test passed on the compose stack: 378 req/s, p95 4 ms, 0 errors; Redis rate limit confirmed shared across instances
+
+### Changed
+- `listChanged` is now `false` (no `subscriptions/listen` stream is served)
+- Load test sends 2026-07-28 requests (`_meta` envelope, `Mcp-Method`, `Mcp-Name`)
+- Version is read from `pyproject.toml` (single source of truth)
+
+### Breaking
+- `GET` and `DELETE` on `/mcp` return `405 Allow: POST`. Clients that opened the deprecated GET SSE stream must stop doing so.
+
+Tool names and input schemas are unchanged.
+
+## [0.2.0] - 2026-11-29
+Roadmap **Phase 2 (production launch)**, in progress.
+
+### Added
+- **Clean architecture:** `domain`, `application`, `infrastructure`, `interface` layers and a `bootstrap.py` composition root ([docs/architecture.md](docs/architecture.md), [decision 0004](docs/decisions/0004-clean-architecture.md))
+- Architecture test that fails the build if a layer imports something it shouldn't
+- **Shared rate limiting in Redis** (`MCP_REDIS_URL`) using an atomic Lua token bucket; falls back to per-instance limits if Redis is down
+- **Per-instance concurrency limit** (`MCP_MAX_CONCURRENCY`, default 64), returning `503` with `Retry-After`
+- **Resilience:** retries with exponential backoff and full jitter, and a circuit breaker, wrapped around the repository
+- **Prometheus metrics** at `/metrics`: HTTP and tool counts and latency, 429s, 503s, in-flight requests, circuit state
+- **OpenTelemetry tracing** of tool calls, on when `OTEL_EXPORTER_OTLP_ENDPOINT` is set
+- Cancelled tool calls are logged with outcome `cancelled`
+- `deploy/docker-compose.yml` (2 instances + Redis + nginx), `deploy/nginx.conf`, `deploy/prometheus-alerts.yml`
+- Locust load test (`loadtest/locustfile.py`)
+- GitHub Actions CI: tests, dependency audit, image build and container smoke test
+- `.env.example` documenting every setting; `.dockerignore`; VS Code launch configurations
+- Docs: [runbook](docs/runbook.md), [versioning policy](docs/versioning.md), this changelog
+
+### Changed
+- Entry point moved from `mcp_server.server:main` to `mcp_server.bootstrap:main` (the `mcp-server` command is unchanged)
+- Downstream failures now return "temporarily unavailable, retry" instead of a generic timeout message
+- Tests split by layer: 25 tests (was 10)
+
+### Removed
+- `mcp_server/server.py` and `mcp_server/catalog.py` (replaced by the layered modules)
+
+Tool names and schemas are **unchanged** from 0.1.0.
+
+## [0.1.0] - 2026-11-29
+Roadmap **Phase 0 (decide)** and **Phase 1 (foundation)**.
+
+### Added
+- MCP server on Python SDK 2.x: stateless Streamable HTTP with JSON responses at `POST /mcp`
+- Read-only tools `search_products` and `get_product` with strict schemas, pagination, output caps and actionable errors
+- Host and Origin validation (DNS rebinding protection); missing Origin allowed for agent clients
+- 1 MB request body limit; global and per-client rate limits returning `429` with `Retry-After`
+- Structured JSON logs with redaction; `/healthz` and `/readyz`
+- Dockerfile running as a non-root user
+- Tests: tool contract, behaviour and abuse cases (10 tests)
+- Docs: requirements, roadmap, tool catalog, threat model, data handling, decisions 0001–0003

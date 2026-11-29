@@ -1,0 +1,210 @@
+"""MCP adapter: tool schemas, descriptions, output caps and error mapping.
+
+This layer translates between MCP and the application. It holds no business rules.
+"""
+
+
+import asyncio
+import json
+import logging
+import time
+from dataclasses import asdict
+from typing import Annotated, Literal
+
+from mcp.server.mcpserver import Context, MCPServer
+from mcp.server.mcpserver.exceptions import ToolError
+from mcp.types import ToolAnnotations
+from pydantic import BaseModel, Field
+from starlette.requests import Request
+from starlette.responses import JSONResponse, Response
+
+from ..application.product_service import ProductService
+from ..application.voice_search import VoiceSearchService
+from ..domain.errors import DomainError, DownstreamUnavailable, ProductNotFound
+from ..domain.models import ProductQuery
+from ..infrastructure import observability as obs
+from ..infrastructure.request_context import request_id_var
+
+log = logging.getLogger("mcp_server.tools")
+
+READ_ONLY = ToolAnnotations(readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=False)
+PAGE_SIZE_MAX = 50
+
+
+# Output models: the SDK derives each tool's outputSchema from these and returns
+# structuredContent plus a serialized TextContent block (MCP 2026-07-28 tools spec).
+class ProductOut(BaseModel):
+    sku: str
+    name: str
+    category: str
+    price: float
+    in_stock: bool
+
+
+class SpokenItemOut(BaseModel):
+    sku: str
+    name: str
+    price: float
+    price_spoken: str
+    in_stock: bool
+
+
+class FindProductsOut(BaseModel):
+    speak: str = Field(description="One or two sentences ready to be read aloud to the user.")
+    items: list[SpokenItemOut]
+    more_available: int
+    understood: dict
+
+
+class SearchResultOut(BaseModel):
+    items: list[ProductOut]
+    page: int
+    total: int
+    has_more: bool
+    truncated: bool = False
+    note: str | None = None
+
+
+def cap_output(payload: dict, max_chars: int) -> dict:
+    """Keep tool output within budget to protect the model's context (requirements §5)."""
+    if len(json.dumps(payload)) <= max_chars:
+        return payload
+    items = list(payload.get("items", []))
+    while items and len(json.dumps({**payload, "items": items})) > max_chars:
+        items.pop()
+    return {**payload, "items": items, "truncated": True,
+            "note": "Output truncated. Narrow the query or use a smaller page size."}
+
+
+async def _run_tool(tool: str, args: dict, coro, ctx: Context | None = None,
+                    unavailable_message: str = "The catalog is temporarily unavailable. Retry in a few seconds."):
+    """Shared wrapper: metrics, tracing, logging and error mapping for every tool."""
+    headers = (ctx.headers if ctx else None) or {}
+    token = request_id_var.set(headers.get("x-request-id")) if headers.get("x-request-id") else None
+    start = time.perf_counter()
+    outcome = "ok"
+    try:
+        with obs.span(f"tool.{tool}", parent_headers=headers, tool=tool):
+            return await coro
+    except ProductNotFound as exc:
+        outcome = "tool_error"
+        raise ToolError(f"{exc} Use search_products to find valid SKUs.")
+    except DomainError as exc:
+        outcome = "tool_error"
+        raise ToolError(str(exc))
+    except DownstreamUnavailable:
+        outcome = "unavailable"
+        raise ToolError(unavailable_message)
+    except asyncio.CancelledError:
+        outcome = "cancelled"  # client gave up; stop work and propagate
+        raise
+    except ToolError:
+        outcome = "tool_error"
+        raise
+    except Exception:
+        outcome = "error"
+        log.exception("tool failed", extra={"tool": tool})
+        raise ToolError("Internal error while running the tool.")  # never leak internals (§7)
+    finally:
+        elapsed = time.perf_counter() - start
+        obs.TOOL_CALLS.labels(tool, outcome).inc()
+        obs.TOOL_LATENCY.labels(tool).observe(elapsed)
+        log.info("tool_call", extra={"tool": tool, "arguments": args, "outcome": outcome,
+                                     "latency_ms": round(elapsed * 1000, 1)})
+        if token is not None:
+            request_id_var.reset(token)
+
+
+def register_tools(mcp: MCPServer, service: ProductService, categories: list[str], max_output_chars: int,
+                   voice: VoiceSearchService | None = None) -> None:
+    Category = Literal[tuple(categories)]  # type: ignore[valid-type]
+
+    if voice is not None:
+        from ..application.voice_search import say_price
+
+        @mcp.tool(annotations=READ_ONLY)
+        async def find_products(
+            utterance: Annotated[str, Field(min_length=1, max_length=300, description=(
+                "What the user said, verbatim, e.g. 'a wireless mouse under twenty five bucks'."))],
+            max_price: Annotated[float | None, Field(gt=0, description="Optional price ceiling in dollars; "
+                                                     "overrides any price heard in the utterance.")] = None,
+            in_stock_only: Annotated[bool | None, Field(description="Optional; overrides stock intent heard "
+                                                        "in the utterance.")] = None,
+            category: Annotated[Category | None, Field(description="Optional category filter.")] = None,
+            ctx: Context | None = None,
+        ) -> FindProductsOut:
+            """Voice-first product finder. Pass the user's words as spoken; it handles spoken numbers,
+            misheard names and price limits, and answers in one call with a sentence in `speak` you can
+            read aloud plus at most 3 items. Prefer this over search_products in voice conversations."""
+            args = dict(utterance=utterance, max_price=max_price, in_stock_only=in_stock_only, category=category)
+
+            async def run():
+                r = await voice.find(utterance, max_price, in_stock_only, category)
+                u = r.understood
+                return FindProductsOut(
+                    speak=r.speak,
+                    items=[SpokenItemOut(sku=m.product.sku, name=m.product.name, price=m.product.price,
+                                         price_spoken=say_price(m.product.price), in_stock=m.product.in_stock)
+                           for m in r.matches],
+                    more_available=r.more_available,
+                    understood={"terms": u.terms, "max_price": u.max_price, "in_stock_only": u.in_stock_only},
+                )
+
+            return await _run_tool("find_products", args, run(), ctx,
+                                   unavailable_message="Sorry, I can't reach the catalog right now. "
+                                                       "Please try again in a moment.")
+
+    @mcp.tool(annotations=READ_ONLY)
+    async def search_products(
+        query: Annotated[str, Field(min_length=1, max_length=100, description="Words in the product name, e.g. 'monitor'.")],
+        category: Annotated[Category | None, Field(description="Optional category filter.")] = None,
+        in_stock_only: Annotated[bool, Field(description="Only return items currently in stock.")] = False,
+        page: Annotated[int, Field(ge=1, le=1000)] = 1,
+        page_size: Annotated[int, Field(ge=1, le=PAGE_SIZE_MAX)] = 10,
+        ctx: Context | None = None,
+    ) -> SearchResultOut:
+        """Search the product catalog by name. Use this when the user describes a product but has
+        no SKU. Do not use it to fetch a known SKU; use get_product instead."""
+        args = dict(query=query, category=category, in_stock_only=in_stock_only, page=page, page_size=page_size)
+
+        async def run():
+            result = await service.search(ProductQuery(query, category, in_stock_only), page, page_size)
+            return SearchResultOut(**cap_output({"items": [asdict(p) for p in result.items], "page": result.page,
+                                                 "total": result.total, "has_more": result.has_more},
+                                                max_output_chars))
+
+        return await _run_tool("search_products", args, run(), ctx)
+
+    @mcp.tool(annotations=READ_ONLY)
+    async def get_product(
+        sku: Annotated[str, Field(pattern=r"^SKU-\d{4}$", description="Product SKU, e.g. 'SKU-1001'.")],
+        ctx: Context | None = None,
+    ) -> ProductOut:
+        """Get full details for one product by SKU. Use this when the SKU is known."""
+
+        async def run():
+            return ProductOut(**asdict(await service.get(sku)))
+
+        return await _run_tool("get_product", {"sku": sku}, run(), ctx)
+
+
+def register_ops_routes(mcp: MCPServer, service: ProductService, version: str = "", build_id: str = "") -> None:
+    @mcp.custom_route("/healthz", methods=["GET"], include_in_schema=False)
+    async def healthz(_: Request) -> JSONResponse:
+        body = {"status": "ok", "version": version}
+        if build_id:
+            body["build"] = build_id
+        return JSONResponse(body)
+
+    @mcp.custom_route("/readyz", methods=["GET"], include_in_schema=False)
+    async def readyz(_: Request) -> JSONResponse:
+        try:
+            await service.ready()
+            return JSONResponse({"status": "ready"})
+        except Exception:
+            return JSONResponse({"status": "not ready"}, status_code=503)
+
+    @mcp.custom_route("/metrics", methods=["GET"], include_in_schema=False)
+    async def metrics(_: Request) -> Response:
+        body, content_type = obs.metrics_payload()
+        return Response(body, media_type=content_type)

@@ -1,0 +1,3 @@
+# Install from the hashed lock files instead (threat T10):
+#   pip install --require-hashes -r requirements-dev.lock && pip install --no-deps -e .
+-r requirements-dev.lock

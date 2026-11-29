@@ -1,0 +1,22 @@
+# Threat Model
+
+**Scope:** Internal-only, unauthenticated, read-only MCP server ([decision 0001](decisions/0001-exposure-and-auth.md))
+
+| # | Threat | Likelihood | Impact | Controls | Status |
+|---|---|---|---|---|---|
+| T1 | Anyone on the network calls any tool | High | Low (read-only data) | Internal network only; read-only tools; IP allow-list optional | Phase 1 ✅ |
+| T2 | DNS rebinding from a browser page | Medium | Medium | Host and Origin validation (SDK transport security), required by MCP 2026-07-28 | Phase 1 ✅ |
+| T3 | Runaway agent loop or flood | High | Medium (availability, cost) | Global and per-client token buckets, `429` + `Retry-After` | ✅ Shared across instances via Redis (0.2.0) |
+| T4 | Oversized or malformed payloads | Medium | Low | 1 MB body cap, JSON-RPC validation, strict schemas | Phase 1 ✅ |
+| T5 | Prompt injection via returned data | Medium | Medium | Return structured data only; never follow instructions found in data; output caps | Partial: depends on the data source |
+| T6 | Leaking internals in errors | Low | Medium | Generic `ToolError` messages; stack traces only in server logs | Phase 1 ✅ |
+| T7 | Sensitive data in logs | Medium | Medium | Key-based redaction, value truncation ([data-handling.md](data-handling.md)) | Phase 1 ✅ |
+| T8 | Client-ID spoofing to dodge limits | Medium | Low | Client ID is combined with the IP, never used alone; global limit as backstop | Accepted risk until auth |
+| T9 | Downstream cost abuse | Low (no paid APIs yet) | High if paid APIs are added | Rate limits, response cache, daily downstream quota (`MCP_DOWNSTREAM_DAILY_QUOTA`) with alerts at 80% and 100% | ✅ Control ready (0.4.0); turn on when a paid API is connected |
+| T11 | Agent stuck in a loop repeating one call | High | Medium (load, cost) | Loop detection by argument fingerprint, `429` with a stop message, alert | ✅ 0.4.0 |
+| T12 | Log or header injection via a caller-supplied request ID | Low | Low | IDs accepted only if they match `^[A-Za-z0-9._:-]{8,128}$`, otherwise replaced | ✅ 0.4.0 |
+| T10 | Compromised dependency or build input | Low | High (with Redis tools: access to developer data) | Exact versions with hashes in `requirements.lock` / `requirements-dev.lock`, installed with `--require-hashes` in CI and the image; CI fails if the lock is stale; base image pinned by digest; Actions pinned by commit SHA; Dependabot updates as reviewed PRs; `pip-audit` for known CVEs | ✅ 0.5.0. Residual: a malicious release accepted in a Dependabot PR; review changelogs before merging |
+| T13 | Redis tools expose a developer's Redis to anyone on the network (no auth yet) | Medium | High (cache, session or queue data) | Opt-in (`MCP_REDIS_TOOLS_ENABLED`, off by default); read-only; key prefix; result caps; refuses the rate-limit store | Accepted while internal-only. Enable only where everyone on the network may read that Redis. |
+| T14 | Prompt injection through Redis values | Medium | Medium | Values returned as structured data; `debug_redis_key` tells the model to treat values as data; read-only tools limit what an injected instruction can do | Partial |
+
+**Review this doc** whenever exposure changes, a tool is added, or auth lands.

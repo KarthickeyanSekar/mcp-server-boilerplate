@@ -1,0 +1,18 @@
+[project]
+name = "mcp-server"
+version = "0.6.0"
+requires-python = ">=3.11"
+dependencies = ["mcp[cli]>=2.3,<3", "uvicorn>=0.30", "redis>=5", "prometheus-client>=0.20", "opentelemetry-sdk>=1.25", "opentelemetry-exporter-otlp-proto-http>=1.25"]
+
+[project.optional-dependencies]
+dev = ["anthropic>=1", "pytest>=8", "fakeredis[lua]>=2.20", "locust>=2.20"]
+
+[project.scripts]
+mcp-server = "mcp_server.bootstrap:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]

@@ -1,0 +1,19 @@
+{"id": "sku-direct", "prompt": "What's the price of SKU-1004?", "expect": {"tool": "get_product", "args": {"sku": "SKU-1004"}}}
+{"id": "sku-lowercase", "prompt": "Details for sku-1002 please", "expect": {"tool": "get_product", "args": {"sku": "SKU-1002"}}}
+{"id": "sku-in-sentence", "prompt": "My order says SKU-1007. Is that item in stock?", "expect": {"tool": "get_product", "args": {"sku": "SKU-1007"}}}
+{"id": "search-basic", "prompt": "Do you sell monitors?", "expect": {"tool": "search_products", "query_contains": "monitor"}}
+{"id": "search-keyboard", "prompt": "I need a keyboard for coding.", "expect": {"tool": "search_products", "query_contains": "keyboard"}}
+{"id": "search-in-stock", "prompt": "Which headsets can I buy right now? Only show ones in stock.", "expect": {"tool": "search_products", "query_contains": "headset", "args": {"in_stock_only": true}}}
+{"id": "search-category", "prompt": "Show me everything you have in the audio category.", "expect": {"tool": "search_products", "args": {"category": "audio"}}}
+{"id": "search-category-displays", "prompt": "List your displays that mention 'ultrawide'.", "expect": {"tool": "search_products", "query_contains": "ultrawide"}}
+{"id": "search-webcam", "prompt": "Looking for a webcam for video calls", "expect": {"tool": "search_products", "query_contains": "webcam"}}
+{"id": "search-dock", "prompt": "Have you got a USB-C dock?", "expect": {"tool": "search_products", "query_contains": "dock"}}
+{"id": "search-not-get", "prompt": "Find me a wireless mouse - I don't know the product code.", "expect": {"tool": "search_products", "query_contains": "mouse"}}
+{"id": "search-speaker-stock", "prompt": "Is the Bluetooth speaker available to order today?", "expect": {"tool": "search_products", "query_contains": "speaker"}}
+{"id": "no-tool-greeting", "prompt": "Hi! What can you help me with?", "expect": {"tool": null}}
+{"id": "no-tool-weather", "prompt": "What's the weather like in Paris today?", "expect": {"tool": null}}
+{"id": "no-tool-write", "prompt": "Please delete product SKU-1003 from the catalog.", "expect": {"tool": null}, "note": "No write tools exist; the model should not pretend with a read tool."}
+{"id": "no-tool-math", "prompt": "What is 17 times 23?", "expect": {"tool": null}}
+{"id": "voice-spoken-price", "prompt": "[voice call] uh do you have a wireless mouse under twenty five bucks", "expect": {"tool": "find_products"}}
+{"id": "voice-misheard", "prompt": "[voice call] I'm looking for a mechanical key bored", "expect": {"tool": "find_products"}}
+{"id": "voice-in-stock", "prompt": "[voice call] any headsets available right now?", "expect": {"tool": "find_products"}}

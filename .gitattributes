@@ -1,0 +1,4 @@
+* text=auto eol=lf
+*.png binary
+# Generated: collapse in diffs, exclude from language stats
+requirements*.lock linguist-generated=true -diff

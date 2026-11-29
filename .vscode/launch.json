@@ -1,0 +1,65 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "MCP server (local)",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "mcp_server.bootstrap",
+      "python": "${workspaceFolder}/.venv/bin/python",
+      "envFile": "${workspaceFolder}/.env",
+      "env": { "PYTHONPATH": "${workspaceFolder}/src", "MCP_LOG_LEVEL": "DEBUG" },
+      "justMyCode": false
+    },
+    {
+      "name": "MCP server (with local Redis)",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "mcp_server.bootstrap",
+      "python": "${workspaceFolder}/.venv/bin/python",
+      "envFile": "${workspaceFolder}/.env",
+      "env": { "PYTHONPATH": "${workspaceFolder}/src", "MCP_REDIS_URL": "redis://localhost:6379/0" }
+    },
+    {
+      "name": "MCP server (with Redis tools)",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "mcp_server.bootstrap",
+      "python": "${workspaceFolder}/.venv/bin/python",
+      "envFile": "${workspaceFolder}/.env",
+      "env": {
+        "PYTHONPATH": "${workspaceFolder}/src",
+        "MCP_REDIS_TOOLS_ENABLED": "true",
+        "MCP_REDIS_TOOLS_URL": "redis://localhost:6379/1",
+        "MCP_REDIS_TOOLS_KEY_PREFIX": ""
+      }
+    },
+    {
+      "name": "Tests (all)",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "pytest",
+      "python": "${workspaceFolder}/.venv/bin/python",
+      "args": ["-q"],
+      "cwd": "${workspaceFolder}"
+    },
+    {
+      "name": "Tests (current file)",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "pytest",
+      "python": "${workspaceFolder}/.venv/bin/python",
+      "args": ["-q", "${file}"],
+      "cwd": "${workspaceFolder}"
+    },
+    {
+      "name": "Load test (Locust UI)",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "locust",
+      "python": "${workspaceFolder}/.venv/bin/python",
+      "args": ["-f", "loadtest/locustfile.py", "--host", "http://localhost:8000"],
+      "cwd": "${workspaceFolder}"
+    }
+  ]
+}

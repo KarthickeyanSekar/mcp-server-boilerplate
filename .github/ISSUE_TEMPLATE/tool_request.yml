@@ -1,0 +1,26 @@
+name: Tool, prompt or resource request
+description: Propose a new MCP tool, prompt or resource
+labels: [tool-request]
+body:
+  - type: textarea
+    id: task
+    attributes:
+      label: The task
+      description: What should the model or user be able to do? Give 2–3 example prompts.
+    validations: { required: true }
+  - type: dropdown
+    id: kind
+    attributes:
+      label: Kind
+      options: [Tool (model calls it), Resource (user attaches it), Prompt (user picks a workflow)]
+    validations: { required: true }
+  - type: dropdown
+    id: access
+    attributes:
+      label: Read or write
+      description: Write tools wait for authentication (Phase 4).
+      options: [Read-only, Write]
+    validations: { required: true }
+  - type: textarea
+    id: data
+    attributes: { label: Data it touches and who may see it }

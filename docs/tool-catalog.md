@@ -1,0 +1,57 @@
+# Tool Catalog
+
+Tool names and schemas are a public API. Add optional fields; never rename or remove without a deprecation notice. `tests/test_interface.py::test_tools_list_contract` fails on any accidental change.
+
+> **Note:** v1 ships with a sample product catalog (`InMemoryProductRepository` in `src/mcp_server/infrastructure/product_repository.py`). Replace it with a real repository (see [architecture.md](architecture.md#how-to-extend)) and update this table.
+
+| Tool | Purpose | Read/write | Inputs | Latency budget | Rate limit |
+|---|---|---|---|---|---|
+| `search_products` | Find products by name when the SKU is unknown | Read-only | `query` (1–100 chars), `category` (enum, optional), `in_stock_only` (bool), `page` (1–1000), `page_size` (1–50) | p95 < 300 ms | 60/min per client (plus the shared 100/min client limit) |
+| `get_product` | Full details for one known SKU | Read-only | `sku` (pattern `SKU-\d{4}`) | p95 < 200 ms | 120/min per client (plus the shared 100/min client limit) |
+
+### Redis tools (opt-in: `MCP_REDIS_TOOLS_ENABLED=true`; [decision 0007](decisions/0007-redis-tools.md))
+All read-only. Every `key` and `pattern` must start with `MCP_REDIS_TOOLS_KEY_PREFIX`. Counts are capped at `MCP_REDIS_TOOLS_MAX_RESULTS` (100). No result cache: reads are live.
+
+| Tool | Purpose | Inputs | Output |
+|---|---|---|---|
+| `redis_info` | Mode, prefix, cap, connectivity, tool list | none | `mode`, `key_prefix`, `max_results`, `connected`, `server_version`, `tools` |
+| `redis_scan_keys` | Find keys by glob, a page at a time (`SCAN`) | `pattern` (optional), `cursor` (≥ 0) | `keys`, `next_cursor` (0 = done), `truncated` |
+| `redis_key_info` | Type, TTL and size without reading the value | `key` | `type`, `ttl_s` (null = no expiry), `size` |
+| `redis_get` | String value and TTL | `key` | `value`, `binary`, `truncated`, `length`, `ttl_s` |
+| `redis_hgetall` | Hash fields (via `HSCAN`) | `key` | `fields`, `total_fields`, `truncated` |
+| `redis_lrange` | Range of list items | `key`, `start` (≥ 0), `count` (1–1000) | `items`, `start`, `length`, `truncated` |
+| `redis_xrange` | Stream entries in ID order | `key`, `start` (`-`, ID or `next_start`), `end` (`+` or ID), `count` (1–1000) | `entries`, `length`, `next_start` |
+
+Errors tell the model what to do next: a missing key points to `redis_scan_keys`, a wrong type names the right tool, a key outside the prefix names the prefix, and an unreachable Redis says to retry.
+
+### Prompts and resources ([decision 0008](decisions/0008-prompts-and-resources.md))
+| Name | Kind | When registered |
+|---|---|---|
+| `catalog://categories` | Resource | Always |
+| `find_product(need)` | Prompt | Always |
+| `redis://keys/{key}` | Resource template | With the Redis tools |
+| `debug_redis_key(key, symptom?)` | Prompt | With the Redis tools |
+
+## Outputs (`outputSchema` / `structuredContent`)
+| Tool | Output model |
+|---|---|
+| `search_products` | `SearchResultOut`: `items[]` (`ProductOut`), `page`, `total`, `has_more`, `truncated`, `note` |
+| `get_product` | `ProductOut`: `sku`, `name`, `category`, `price`, `in_stock` |
+
+## Rules for every tool
+- Typed return model, so the tool publishes an `outputSchema` (MCP 2026-07-28)
+- Annotations: `readOnlyHint=true`, `destructiveHint=false`, `idempotentHint=true`
+- The description says when to use the tool and when to use a different one instead
+- Output is capped at `MCP_MAX_OUTPUT_CHARS` (20,000). Lists are paginated and set `truncated: true` when cut.
+- Results are cached for `MCP_CACHE_TTL_S` (30 s)
+- More than 10 identical calls (same client, tool and arguments) per minute are rejected as a runaway loop
+- Every case in `evals/cases.jsonl` must stay valid; `tests/test_evals_dataset.py` checks this
+- Errors return `isError: true` with a message that tells the model what to do next
+
+## Adding a tool
+1. Add a row here, including its read/write status and latency budget
+2. Add the use case in `application/` and the adapter in `src/mcp_server/interface/mcp_tools.py`, with strict input and output models
+3. Update the contract test, add unit tests, and add eval cases to `evals/cases.jsonl` (including at least one case where the tool should *not* be chosen)
+4. Set its per-tool limit in `MCP_TOOL_RATE_LIMITS`
+5. Run the paid eval and record the result in the runbook
+6. Write tools are not allowed before Phase 4 ([decision 0001](decisions/0001-exposure-and-auth.md))

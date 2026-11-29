@@ -1,0 +1,23 @@
+name: Bug report
+description: Something doesn't work as documented
+labels: [bug]
+body:
+  - type: input
+    id: version
+    attributes: { label: Server version, description: "From /healthz, e.g. 0.6.0" }
+    validations: { required: true }
+  - type: dropdown
+    id: client
+    attributes:
+      label: Client
+      options: [Claude Desktop, Claude Code, Postman, MCP SDK, Other]
+  - type: textarea
+    id: what
+    attributes: { label: What happened and what you expected }
+    validations: { required: true }
+  - type: textarea
+    id: request
+    attributes:
+      label: Request and response
+      description: The JSON-RPC request and response, and the x-request-id header. Remove any secrets or personal data.
+      render: json
