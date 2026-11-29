@@ -45,6 +45,13 @@
 2. Check the last log lines for a startup error (often bad config in env vars)
 3. With 2+ instances, traffic continues on the others; [scale out](#scale-out) if they're near their limit
 
+### Rate-limit Redis down
+`MCPRateLimitRedisDown` / `MCPRedisExporterDown`. Servers keep serving, but each replica falls back to its own in-process limits, so a client's effective budget is multiplied by the replica count (threat T3). Logs show `redis rate limiter unavailable, using local fallback`.
+1. `MCPRedisExporterDown` only: Redis may be fine. Check the `redis-exporter` container, then that the monitoring host still reaches port 9121
+2. Check the Redis container: `docker compose -f deploy/docker-compose.yml ps redis` and its logs (OOM kill, restart loop)
+3. Restart it. It keeps no data on disk, so counters start empty, which is safe. Servers reconnect on their own
+4. If it stays down during abuse, lower the per-client limits or reduce replicas until Redis is back
+
 ### Scale out
 `MCPOverloaded`: instances are rejecting requests at `MCP_MAX_CONCURRENCY`.
 1. Add instances. The server is stateless; rate limits are shared through Redis.
@@ -71,6 +78,7 @@ One Prometheus and Grafana serve every MCP server ([decision 0010](decisions/001
 - **Local:** start the servers (`docker compose -f deploy/docker-compose.yml up --build`), then `docker compose -f deploy/observability/docker-compose.yml -f deploy/observability/docker-compose.local.yml up -d`. Grafana at http://localhost:3000 (anonymous viewer), Prometheus at http://localhost:9090. The `mcp-local` job scrapes each replica directly and loads `prometheus-alerts.yml`.
 - **Production:** deploy `deploy/observability/` once, on a monitoring host on the same private network as the servers: `docker compose -f deploy/observability/docker-compose.yml up -d`.
 - **Add a server:** on the monitoring host, copy `targets/servers.yml.example` to `targets/<name>.yml` and list each replica's private `host:8000` with a unique `service` label. Prometheus picks it up within a minute, no restart. Check http://localhost:9090/targets. Don't open `/metrics` through nginx to make this work (threat T16).
+- **Add a server's Redis:** each server stack runs a `redis-exporter` (port 9121, internal only). Copy `targets/redis/redis.yml.example` to `targets/redis/<name>.yml` with the same `service` label as the server.
 
 ### Traffic by client
 Client IPs are deliberately **not** metric labels (unbounded cardinality without auth). Per-client traffic comes from the JSON access log (`msg: "request"`, field `client` = IP, or IP plus `X-Client-Id`). Top clients and their 429 counts:

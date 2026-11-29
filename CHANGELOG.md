@@ -6,6 +6,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 Remaining: Phase 2 deploy pipeline (needs a hosting target), owner and on-call, 2 weeks of SLOs in production. Phase 3 first paid eval runs (catalog and Redis suites).
 
 ### Added
+- Rate-limit Redis monitoring: a `redis-exporter` in each server stack, `redis` scrape jobs in the shared Prometheus (`targets/redis/*.yml`), `MCPRateLimitRedisDown` and `MCPRedisExporterDown` alerts, and Redis up and memory panels on the dashboard ([runbook](docs/runbook.md#rate-limit-redis-down))
 - Software design document (`docs/software-design-document.md`) and an OWASP pytm model (`docs/threat-modeling/tm.py`) for threat-modeling reviews and tools. `find_products` added to the tool catalog; threats T15 (voice input), T16 (unencrypted internal traffic) and T17 (anonymous Grafana) added to the threat model
 - Traffic dashboard: Grafana `deploy/observability/grafana/dashboards/mcp-traffic.json` (by tool, rejections, latency, cache, quota). Traffic by client from the access logs ([runbook](docs/runbook.md#dashboard))
 - Shared observability stack `deploy/observability/` ([decision 0010](docs/decisions/0010-shared-observability-stack.md)): one Prometheus and Grafana for every MCP server instead of one per server. Servers are added as scrape targets in `targets/*.yml` (no restart) with a `service` label; the dashboard gets an **MCP server** filter and alerts fire per server and name it. `docker-compose.local.yml` keeps the one-laptop setup

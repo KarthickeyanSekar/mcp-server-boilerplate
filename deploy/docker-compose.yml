@@ -32,6 +32,17 @@ services:
       redis:
         condition: service_healthy
 
+  # Exposes Redis health on :9121 for the shared Prometheus (deploy/observability/). Internal only:
+  # no published port, like /metrics (threat T16).
+  redis-exporter:
+    image: oliver006/redis_exporter:v1.74.0
+    environment:
+      REDIS_ADDR: redis://redis:6379
+    read_only: true
+    depends_on:
+      redis:
+        condition: service_healthy
+
   nginx:
     image: nginx:1.27-alpine
     ports: ["8080:8080"]

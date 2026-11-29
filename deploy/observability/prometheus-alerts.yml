@@ -75,3 +75,21 @@ groups:
         annotations:
           summary: "Daily downstream quota exhausted: tools are refusing calls"
           runbook: "docs/runbook.md#downstream-quota-exhausted"
+
+      # Rate-limit Redis down: servers keep serving but fall back to per-replica limits,
+      # so each client's effective budget multiplies by the replica count (threat T3).
+      - alert: MCPRateLimitRedisDown
+        expr: redis_up{job=~"redis|redis-local"} == 0
+        for: 2m
+        labels: {severity: ticket}
+        annotations:
+          summary: "{{ $labels.service }}: rate-limit Redis unreachable; limits are per replica"
+          runbook: "docs/runbook.md#rate-limit-redis-down"
+
+      - alert: MCPRedisExporterDown
+        expr: up{job=~"redis|redis-local"} == 0
+        for: 5m
+        labels: {severity: ticket}
+        annotations:
+          summary: "{{ $labels.service }}: redis_exporter {{ $labels.instance }} not scraped; Redis health unknown"
+          runbook: "docs/runbook.md#rate-limit-redis-down"
