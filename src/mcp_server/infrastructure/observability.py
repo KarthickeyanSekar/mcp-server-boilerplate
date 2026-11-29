@@ -94,3 +94,7 @@ QUOTA_USED = Gauge("mcp_downstream_quota_used", "Downstream calls used today", r
 QUOTA_REJECTED = Counter("mcp_downstream_quota_rejected_total", "Calls refused: daily quota exhausted", registry=REGISTRY)
 LOOPS_DETECTED = Counter("mcp_agent_loops_detected_total", "Requests rejected as repeated identical calls", registry=REGISTRY)
 QUOTA_LIMIT = Gauge("mcp_downstream_quota_limit", "Configured daily downstream call limit (0 = none)", registry=REGISTRY)
+
+# Voice: how find_products answered, to see whether callers get answers or questions.
+VOICE_OUTCOMES = Counter("mcp_voice_outcomes_total", "find_products results by outcome (answered, clarified, "
+                         "no_match)", ["outcome"], registry=REGISTRY)

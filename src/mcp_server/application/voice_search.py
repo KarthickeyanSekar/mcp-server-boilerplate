@@ -15,6 +15,7 @@ from ..domain.models import Product, ProductQuery
 from ..domain.ports import ProductRepository
 
 MAX_SPOKEN_ITEMS = 3
+MAX_OPTIONS = 4
 _FUZZY_THRESHOLD = 0.8
 
 _UNITS = {"zero": 0, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7,
@@ -131,6 +132,10 @@ class VoiceResult:
     matches: list[VoiceMatch] = field(default_factory=list)
     more_available: int = 0
     understood: SpokenRequest | None = None
+    # Set when the request is too vague to answer: `speak` is then the question to ask,
+    # `options` the short answers the caller can give, and no items are offered (no guessing).
+    needs_clarification: bool = False
+    options: list[str] = field(default_factory=list)
 
 
 class VoiceSearchService:
@@ -155,14 +160,41 @@ class VoiceSearchService:
             key=lambda m: (-m.score, not m.product.in_stock, m.product.price),
         )
         top = ranked[:self._max_items]
+        options = self._clarify_options(req, ranked, candidates)
+        if options:
+            return VoiceResult(speak=self._question(req, options, len(ranked)), more_available=len(ranked),
+                               understood=req, needs_clarification=True, options=options)
         return VoiceResult(speak=self._sentence(top, len(ranked), req), matches=top,
                            more_available=max(0, len(ranked) - len(top)), understood=req)
 
+    def _clarify_options(self, req: SpokenRequest, ranked: list[VoiceMatch], candidates: list[Product]) -> list[str]:
+        """Categories to offer when the request is too vague: no terms, nothing matched, or more
+        matches than we can read out spread over several categories. Empty means answer directly."""
+        if not req.terms or not ranked:
+            return sorted({p.category for p in candidates})[:MAX_OPTIONS]
+        if len(ranked) > self._max_items:
+            cats: list[str] = []
+            for m in ranked:  # best match first, so the likeliest category is offered first
+                if m.product.category not in cats:
+                    cats.append(m.product.category)
+            if len(cats) > 1:
+                return cats[:MAX_OPTIONS]
+        return []
+
+    @staticmethod
+    def _question(req: SpokenRequest, options: list[str], total_matches: int) -> str:
+        choices = options[0] if len(options) == 1 else ", ".join(options[:-1]) + f" or {options[-1]}"
+        if not req.terms:
+            return f"What kind of product are you looking for? For example {choices}."
+        if total_matches == 0:
+            limit = f" under {say_price(req.max_price)}" if req.max_price is not None else ""
+            return (f"I couldn't find anything like that{limit}. "
+                    f"Could you describe it another way, for example {choices}?")
+        return f"I found {total_matches} options. Are you looking for {choices}?"
+
     @staticmethod
     def _sentence(top: list[VoiceMatch], total: int, req: SpokenRequest) -> str:
-        if not req.terms:
-            return "What kind of product are you looking for?"
-        if not top:
+        if not top:  # nothing passed the filters, so there is no category worth offering
             limit = f" under {say_price(req.max_price)}" if req.max_price is not None else ""
             return f"I couldn't find anything like that{limit}. Could you describe it another way?"
 
