@@ -16,7 +16,7 @@ from pydantic import BaseModel, Field
 
 from ..application.keyspace_service import KeyspaceService
 from ..application.keyspace_writes import KeyspaceWriteService
-from .mcp_tools import READ_ONLY, _run_tool
+from .mcp_tools import READ_ONLY, run_tool
 
 UNAVAILABLE = "Redis is not reachable right now. Check that it is running, then retry in a few seconds."
 audit_log = logging.getLogger("mcp_server.audit")
@@ -103,7 +103,7 @@ class WriteOut(BaseModel):
 
 def register_redis_tools(mcp: MCPServer, service: KeyspaceService) -> None:
     async def run(tool, args, coro, ctx):
-        return await _run_tool(tool, args, coro, ctx, unavailable_message=UNAVAILABLE)
+        return await run_tool(tool, args, coro, ctx, unavailable_message=UNAVAILABLE)
 
     @mcp.tool(annotations=READ_ONLY)
     async def redis_info(ctx: Context | None = None) -> StatusOut:
@@ -198,7 +198,7 @@ def register_redis_write_tools(mcp: MCPServer, writes: KeyspaceWriteService) -> 
             return WriteOut(**asdict(result))
         # Values are not logged: the tool_call log gets only the key and whether it was confirmed.
         safe_args = {"key": args.get("key"), "confirmed": bool(args.get("confirmation"))}
-        return await _run_tool(tool, safe_args, go(), ctx, unavailable_message=UNAVAILABLE)
+        return await run_tool(tool, safe_args, go(), ctx, unavailable_message=UNAVAILABLE)
 
     @mcp.tool(annotations=WRITE)
     async def redis_set(

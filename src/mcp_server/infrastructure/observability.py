@@ -94,3 +94,16 @@ QUOTA_USED = Gauge("mcp_downstream_quota_used", "Downstream calls used today", r
 QUOTA_REJECTED = Counter("mcp_downstream_quota_rejected_total", "Calls refused: daily quota exhausted", registry=REGISTRY)
 LOOPS_DETECTED = Counter("mcp_agent_loops_detected_total", "Requests rejected as repeated identical calls", registry=REGISTRY)
 QUOTA_LIMIT = Gauge("mcp_downstream_quota_limit", "Configured daily downstream call limit (0 = none)", registry=REGISTRY)
+
+# Voice: how find_products answered, to see whether callers get answers or questions.
+VOICE_OUTCOMES = Counter("mcp_voice_outcomes_total", "find_products results by outcome (answered, clarified, "
+                         "no_match, timed_out)", ["outcome"], registry=REGISTRY)
+
+# Third-party HTTP APIs called through DownstreamHttpClient (decision 0014).
+DOWNSTREAM_CALLS = Counter("mcp_downstream_http_total", "Downstream HTTP calls by downstream and outcome "
+                           "(ok, rejected, unavailable, quota_exceeded)", ["downstream", "outcome"], registry=REGISTRY)
+DOWNSTREAM_LATENCY = Histogram("mcp_downstream_http_seconds", "Downstream HTTP latency, retries included",
+                               ["downstream"], registry=REGISTRY,
+                               buckets=(0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30))
+JOBS = Counter("mcp_background_jobs_total", "Tool calls by how they finished: in time, deferred to a job, or "
+               "refused because too many jobs were running", ["tool", "outcome"], registry=REGISTRY)

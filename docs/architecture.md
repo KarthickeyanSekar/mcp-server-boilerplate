@@ -71,7 +71,8 @@ When `MCP_REDIS_TOOLS_ENABLED=true`, `bootstrap.build_app` builds `RedisKeyspace
 
 | Change | Where |
 |---|---|
-| Connect a real database or API | New class in `infrastructure/` implementing `ProductRepository`; pass it in `bootstrap.build_app` |
+| Connect a real database or API | New class in `infrastructure/` implementing `ProductRepository`; pass it in `bootstrap.build_app`. For HTTP APIs build on `DownstreamHttpClient` (see `HttpProductRepository`, or set `MCP_CATALOG_API_URL`) |
+| Connect a slow or paid third-party API, or make any tool tolerate latency | Follow [slow-downstreams.md](slow-downstreams.md): port, adapter on `DownstreamHttpClient`, `DeferredJobs` + `MCP_TOOL_DEADLINES` |
 | New business rule | `application/` |
 | New tool | Use case in `application/`, adapter in `interface/mcp_tools.py`, row in [tool-catalog.md](tool-catalog.md), update contract test |
 | New prompt or resource | `interface/prompts_resources.py`; record it in [tool-catalog.md](tool-catalog.md) |

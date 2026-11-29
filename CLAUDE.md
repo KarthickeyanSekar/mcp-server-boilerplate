@@ -45,6 +45,11 @@ Put new code in the innermost layer that can hold it. Don't loosen `FORBIDDEN` i
 - **Security**: read [docs/threat-model.md](docs/threat-model.md) before touching auth, rate limits, host/origin checks, Redis access or logging. Never log secrets or full request payloads ([docs/data-handling.md](docs/data-handling.md)). Never commit `.env`.
 - **Significant design choices** get a short record in `docs/decisions/`.
 - Every user-visible change gets an entry under **Unreleased** in [CHANGELOG.md](CHANGELOG.md).
+- **On each release**, update the release docs together, following the checklist in [docs/versioning.md](docs/versioning.md#release-checklist):
+  - Bump `version` in `pyproject.toml` (semver per the versioning table) and the **Version** line in `README.md`.
+  - Release notes: move **Unreleased** in `CHANGELOG.md` into `## [x.y.z] - YYYY-MM-DD` with a one-line summary; keep an empty **Unreleased**.
+  - Roadmap: add the release to the **Releases** table in [docs/mcp-server-roadmap.md](docs/mcp-server-roadmap.md) in version order; update its **Status** line and checkboxes.
+  - Specs and `docs/tool-catalog.md`: update status and release tables for what shipped.
 
 ## Git and GitHub
 - `main` is protected: work on a branch and open a pull request; `test` and `image` checks must pass and the branch must be up to date.

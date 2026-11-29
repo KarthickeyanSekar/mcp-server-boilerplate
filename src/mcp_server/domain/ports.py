@@ -15,5 +15,14 @@ class ProductRepository(Protocol):
     async def ping(self) -> bool: ...
 
 
+class ShortLivedStore(Protocol):
+    """Small JSON-like values that expire on their own: voice jobs and result handles
+    (decision 0013). Shared across instances when backed by Redis."""
+
+    async def put(self, key: str, value: dict, ttl_s: float) -> None: ...
+
+    async def get(self, key: str) -> dict | None: ...
+
+
 class RateLimiter(Protocol):
     async def check(self, key: str): ...
