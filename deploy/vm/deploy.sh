@@ -56,18 +56,14 @@ done
 if [ -n "$old" ]; then
   log "new replicas healthy; letting nginx pick them up"
   sleep 12   # nginx re-resolves every 10 s (resolver valid=10s)
-  # Take old replicas out of DNS first, so nginx stops sending them new requests; nginx
-  # does not retry a POST that failed mid-flight. Then stop them once in-flight work drains.
-  log "draining old replicas: removing them from DNS"
-  net=$(docker inspect -f '{{range $k, $v := .NetworkSettings.Networks}}{{$k}} {{end}}' $(echo "$old" | head -1))
-  for c in $old; do for n in $net; do docker network disconnect "$n" "$c" 2>/dev/null || true; done; done
-  # Graceful reload: new nginx workers re-resolve and open fresh upstream connections;
-  # old workers finish their in-flight requests, and their idle keepalive connections to
-  # the old replicas close with them instead of being reused into a dead network path.
-  dc exec -T nginx nginx -s reload
-  sleep 5
+  # Stop the old replicas: Uvicorn stops accepting, finishes in-flight requests (20 s drain)
+  # and closes its keepalive connections. nginx retries anything that fails to connect or is
+  # cut off on a new replica (`proxy_next_upstream ... non_idempotent`, safe while every
+  # tool is read-only), and a stopped container leaves Docker DNS on its own.
   log "stopping old replicas (SIGTERM drains in-flight requests for up to 20 s)"
   echo "$old" | xargs docker stop -t 25 >/dev/null
+  # No nginx reload: a reloaded worker starts from a stale resolve of the old replicas only
+  # (measured: "no live upstreams" 502s). The 10 s DNS refresh plus retries covers the gap.
   echo "$old" | xargs docker rm >/dev/null
 fi
 

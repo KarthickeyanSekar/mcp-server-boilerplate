@@ -40,10 +40,30 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - name: Build image
-        run: docker build -t mcp-server:${{ github.sha }} .
+        run: docker build --build-arg MCP_BUILD_ID="${GITHUB_SHA::7}" -t mcp-server:${{ github.sha }} .
       - name: Smoke test container
         run: |
           docker run -d --name mcp -p 8000:8000 -e MCP_ALLOWED_HOSTS="localhost:*,127.0.0.1:*" mcp-server:${{ github.sha }}
           for i in $(seq 1 20); do curl -sf localhost:8000/healthz && break; sleep 1; done
           curl -sf localhost:8000/readyz
-      # Push and deploy steps go here once the hosting target is chosen (roadmap Phase 0).
+
+  # Publish every green main build to GHCR, tagged by short commit (decision 0009).
+  # The Deploy workflow rolls it out to the VM. Pull requests never publish.
+  publish:
+    needs: image
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - name: Build and push to GHCR
+        env:
+          REPO: ghcr.io/${{ github.repository_owner }}/mcp-server
+        run: |
+          REPO=${REPO,,}; TAG=${GITHUB_SHA::7}
+          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          docker build --build-arg MCP_BUILD_ID="$TAG" -t "$REPO:$TAG" -t "$REPO:main" .
+          docker push "$REPO:$TAG" && docker push "$REPO:main"
+          echo "Published \`$REPO:$TAG\`" >> "$GITHUB_STEP_SUMMARY"

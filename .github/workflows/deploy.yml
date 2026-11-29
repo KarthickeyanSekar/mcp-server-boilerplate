@@ -1,0 +1,75 @@
+# Roll an image out to the Docker VM with deploy/vm/deploy.sh (decision 0009).
+#  - Automatically after CI publishes a green main build (skipped until VM secrets exist).
+#  - Manually: Actions -> Deploy -> Run workflow, with any published tag. Rollback = an older tag.
+# Setup (Settings -> Environments -> "production"): secrets VM_HOST, VM_USER, VM_SSH_KEY,
+# VM_KNOWN_HOSTS (output of `ssh-keyscan <host>`), optional VM_DIR (default /opt/mcp-server).
+# Add required reviewers on the environment to gate each deploy.
+name: Deploy
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Image tag (short commit) to deploy; must already be in GHCR
+        required: true
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  packages: read
+
+jobs:
+  deploy:
+    if: github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - name: Check VM secrets
+        id: cfg
+        env:
+          VM_HOST: ${{ secrets.VM_HOST }}
+        run: |
+          if [ -z "$VM_HOST" ]; then
+            echo "::notice::VM secrets not configured; skipping deploy (see header of deploy.yml)"
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        if: steps.cfg.outputs.ready == 'true'
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+      - name: Deploy
+        if: steps.cfg.outputs.ready == 'true'
+        env:
+          VM_HOST: ${{ secrets.VM_HOST }}
+          VM_USER: ${{ secrets.VM_USER }}
+          VM_SSH_KEY: ${{ secrets.VM_SSH_KEY }}
+          VM_KNOWN_HOSTS: ${{ secrets.VM_KNOWN_HOSTS }}
+          VM_DIR: ${{ secrets.VM_DIR || '/opt/mcp-server' }}
+          INPUT_TAG: ${{ inputs.tag }}
+          RUN_SHA: ${{ github.event.workflow_run.head_sha }}
+          REPO: ghcr.io/${{ github.repository_owner }}/mcp-server
+          PULL_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ACTOR: ${{ github.actor }}
+        run: |
+          set -euo pipefail
+          TAG=${INPUT_TAG:-${RUN_SHA::7}}; REPO=${REPO,,}
+          [[ "$TAG" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "invalid tag"; exit 1; }
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$VM_SSH_KEY" > ~/.ssh/id && chmod 600 ~/.ssh/id
+          printf '%s\n' "$VM_KNOWN_HOSTS" > ~/.ssh/known_hosts   # host key pinned: no TOFU
+          SSH=(ssh -i "$HOME/.ssh/id" -o BatchMode=yes "$VM_USER@$VM_HOST")
+          # Ship only the deploy files (nginx, compose, script); .env stays on the VM.
+          tar -C deploy -cz docker-compose.yml nginx.conf vm | "${SSH[@]}" "mkdir -p '$VM_DIR/deploy' && tar -C '$VM_DIR/deploy' -xz"
+          # Short-lived job token for the pull; logged out right after.
+          printf '%s' "$PULL_TOKEN" | "${SSH[@]}" "docker login ghcr.io -u '$ACTOR' --password-stdin >/dev/null && \
+            MCP_IMAGE_REPO='$REPO' '$VM_DIR/deploy/vm/deploy.sh' '$TAG'; rc=\$?; docker logout ghcr.io >/dev/null; exit \$rc"
+          echo "Deployed \`$REPO:$TAG\` to the VM" >> "$GITHUB_STEP_SUMMARY"
