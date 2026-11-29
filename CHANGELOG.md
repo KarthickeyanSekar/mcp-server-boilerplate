@@ -4,6 +4,9 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 
 ## [Unreleased]
 
+### Added
+- Tool schema snapshot gate ([decision 0015](docs/decisions/0015-tool-schema-snapshot.md)): `tests/snapshots/*.json` pins the `tools/list` surface in three configurations: default, read-only Redis tools, and Redis writes as an authenticated client. Breaking changes (a tool removed, an argument removed or narrowed or made required, an output field dropped, `readOnlyHint` lost) fail with versioning guidance; other changes fail until you regenerate the snapshot with `python -m tests.update_tool_snapshots`; description-only changes pass with a warning to rerun the paid evals
+
 ## [0.10.0] - 2026-11-29
 Slow and third-party downstreams, generalized ([voice spec](docs/specs/voice-ready-server.md) 0.10.0, [decision 0014](docs/decisions/0014-downstream-http-and-deferred-tools.md)). Additive: new tool `get_job_result`; `cancel_find` stops any job; new optional settings. Outstanding release checks: paid catalog eval rerun, load test, rolling deploy with jobs in flight.
 

@@ -12,6 +12,7 @@ cp .env.example .env
 ## Before you open a pull request
 - [ ] `ruff check .` passes
 - [ ] `pytest -q` passes, including `test_architecture` (layer rules) and the tool contract tests
+- [ ] Changed a tool on purpose? Run `python -m tests.update_tool_snapshots` and commit `tests/snapshots/` ([decision 0015](docs/decisions/0015-tool-schema-snapshot.md)). A description-only change passes with a warning: rerun the paid evals before release
 - [ ] `python evals/run_evals.py --dry-run` and `--dry-run --suite redis` pass (free, offline)
 - [ ] Changed `pyproject.toml` dependencies? Regenerate the lock files ([runbook](docs/runbook.md#update-dependencies-lock-files))
 - [ ] `CHANGELOG.md` has an entry under **Unreleased**
