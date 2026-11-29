@@ -574,7 +574,7 @@ Authoritative list: [threat-model.md](threat-model.md).
 | T14 | Prompt injection via Redis values | Partial |
 | T15 | Voice tool free text | ✅ controls |
 | T16 | Unencrypted internal traffic | Accepted while internal |
-| T17 | Anonymous Grafana | Accepted for local use |
+| T17 | Grafana without login | Mitigated: login required, admin password from `.env` |
 
 ---
 
@@ -754,7 +754,7 @@ See [runbook.md](runbook.md) for each alert's steps. Summary:
 - **Redis tools expose a developer Redis (T13).** Enable only where everyone on the network may read it.
 - **Prompt injection (T5, T14, T15).** Reduced, not eliminated; read-only tools limit the damage.
 - **Unencrypted internal traffic (T16).** Use `rediss://` for sensitive targets.
-- **Anonymous Grafana (T17).** Loopback only; change before shared use.
+- **Shared Grafana admin account (T17).** Login is required; add per-person accounts or SSO before wider use.
 - **Stale data up to 30 s** from the cache.
 
 ### 18.2 Open issues

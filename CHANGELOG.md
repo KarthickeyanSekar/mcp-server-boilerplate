@@ -13,6 +13,7 @@ Remaining: Phase 2 deploy pipeline (needs a hosting target), owner and on-call, 
 - Shared observability stack `deploy/observability/` ([decision 0010](docs/decisions/0010-shared-observability-stack.md)): one Prometheus and Grafana for every MCP server instead of one per server. Servers are added as scrape targets in `targets/*.yml` (no restart) with a `service` label; the dashboard gets an **MCP server** filter and alerts fire per server and name it. `docker-compose.local.yml` keeps the one-laptop setup
 
 ### Changed
+- Grafana in `deploy/observability/` now requires a login (threat T17): anonymous access and sign-up are off, and the admin password comes from `deploy/observability/.env` (`GF_ADMIN_PASSWORD`; compose refuses to start without it). Grafana keeps its data in a volume, so added accounts survive restarts
 - The `observability` compose profile is removed from `deploy/docker-compose.yml`, and `deploy/vm/deploy.sh` no longer starts Prometheus or Grafana; run `deploy/observability/` instead
 
 ### Fixed

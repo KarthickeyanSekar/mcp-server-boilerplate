@@ -22,7 +22,7 @@ In VS Code, use the **Run and Debug** panel: "MCP server (local)", "Tests (all)"
 ```bash
 docker compose -f deploy/docker-compose.yml up --build
 ```
-Monitoring is a separate stack shared by all your MCP servers: one Prometheus (http://localhost:9090) and the Grafana traffic dashboard (http://localhost:3000), with a per-server filter. Start it alongside the stack above:
+Monitoring is a separate stack shared by all your MCP servers: one Prometheus (http://localhost:9090) and the Grafana traffic dashboard (http://localhost:3000), with a per-server filter. Start it alongside the stack above (set `GF_ADMIN_PASSWORD` in `deploy/observability/.env` first; copy `.env.example`):
 ```bash
 docker compose -f deploy/observability/docker-compose.yml -f deploy/observability/docker-compose.local.yml up -d
 ```
