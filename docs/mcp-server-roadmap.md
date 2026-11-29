@@ -2,7 +2,7 @@
 
 **Profile:** Python (MCP SDK 2.x, spec 2026-07-28) · Streamable HTTP · No auth at launch · ~1,000 req/min
 **Date:** 2026-11-29
-**Status:** Phase 0 mostly done (3 questions open) · Phase 1 done (0.1.0) · Phase 2 in progress (0.3.0) · Phase 3 mostly done (0.4.0; first paid eval run pending) · Phase 4 mostly done (0.7.0; exposure review open) · Voice 0.7.0 and 0.8.0 built ([voice spec](specs/voice-ready-server.md))
+**Status:** Phase 0 mostly done (3 questions open) · Phase 1 done (0.1.0) · Phase 2 in progress (0.3.0) · Phase 3 mostly done (0.4.0; first paid eval run pending) · Phase 4 mostly done (0.7.0; exposure review open) · Voice 0.7.0 to 0.9.0 released ([voice spec](specs/voice-ready-server.md))
 **Companion doc:** [mcp-server-production-requirements.md](mcp-server-production-requirements.md) (section numbers below refer to it as "§")
 
 ---
@@ -19,6 +19,7 @@
 | [0.6.0](../CHANGELOG.md#060---2026-11-29) | 2026-11-29 | 3 | Redis tools (opt-in), prompts and resources, Redis eval suite |
 | [0.7.0](../CHANGELOG.md#070---2026-11-29) | 2026-11-29 | 4 (mostly), voice 0.7.0 | OAuth 2.1 resource server, guarded Redis writes, CI/CD to GHCR and the VM, shared observability, voice clarification (R2) and outcome metric (R12) |
 | [0.8.0](../CHANGELOG.md#080---2026-11-29) | 2026-11-29 | voice 0.8.0 | `find_products` voice deadline with a spoken retry offer (R4) |
+| [0.9.0](../CHANGELOG.md#090---2026-11-29) | 2026-11-29 | voice 0.9.0 | Background voice searches (`get_find_result`, `cancel_find`) and result handles (`describe_match`), short-lived owner-bound state in Redis ([decision 0013](decisions/0013-voice-short-lived-state.md)) |
 
 See also: [architecture](architecture.md) · [runbook](runbook.md) · [versioning](versioning.md)
 
