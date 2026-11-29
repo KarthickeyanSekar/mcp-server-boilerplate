@@ -4,10 +4,16 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-11-29
+Release safety and developer tooling: the tool surface is pinned by a schema snapshot, plus a VM deployment checklist and an MCP Inspector config. No tool or schema changes. Outstanding release checks: paid catalog eval rerun (descriptions changed in 0.7.0 to 0.10.0), load test, rolling deploy with jobs in flight.
+
 ### Added
 - Tool schema snapshot gate ([decision 0015](docs/decisions/0015-tool-schema-snapshot.md)): `tests/snapshots/*.json` pins the `tools/list` surface in three configurations: default, read-only Redis tools, and Redis writes as an authenticated client. Breaking changes (a tool removed, an argument removed or narrowed or made required, an output field dropped, `readOnlyHint` lost) fail with versioning guidance; other changes fail until you regenerate the snapshot with `python -m tests.update_tool_snapshots`; description-only changes pass with a warning to rerun the paid evals
 - VM deployment checklist (`docs/vm-deployment-checklist.md`): first deploy of the published image to the Docker VM, from VM setup and `.env` through the Deploy workflow, verification, monitoring and rollback
 - `mcp-inspector.json` and a README section, "Testing with MCP Inspector": open the local server or the Docker stack in MCP Inspector 2.x, web UI or CLI, with one command. The config sets `protocolEra: "modern"`, so Inspector tests the 2026-07-28 protocol instead of falling back to legacy
+
+### Changed
+- SDD (revision 1.3) and the pytm model cover voice state, third-party APIs and the snapshot gate: component C18, boundary TB9, data flows DF18 to DF20, threats T21 and T22, new modules, tools, settings and metrics
 
 ### Fixed
 - Runbook gave the VM `.env` path as `/opt/mcp-server/deploy/.env`; compose reads `/opt/mcp-server/.env`, and a misplaced file was silently ignored. Also corrected: Prometheus can't yet scrape the VM from another host (decision 0010)

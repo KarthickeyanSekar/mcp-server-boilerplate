@@ -1,6 +1,6 @@
 # Tool Catalog
 
-Tool names and schemas are a public API. Add optional fields; never rename or remove without a deprecation notice. `tests/test_interface.py::test_tools_list_contract` fails on any accidental change.
+Tool names and schemas are a public API. Add optional fields; never rename or remove without a deprecation notice. `tests/test_interface.py::test_tools_list_contract` and `tests/test_tool_schema_snapshot.py` ([decision 0015](decisions/0015-tool-schema-snapshot.md)) fail on any accidental change.
 
 > **Note:** v1 ships with a sample product catalog (`InMemoryProductRepository` in `src/mcp_server/infrastructure/product_repository.py`). Replace it with a real repository (see [architecture.md](architecture.md#how-to-extend)) and update this table.
 

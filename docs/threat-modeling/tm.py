@@ -23,6 +23,8 @@ tm.assumptions = [
     "an allow-listed key and a signed confirmation from a dry run (ADR 0012).",
     "Every tool is read-only or idempotent, because nginx retries POSTs.",
     "Redis tools are off by default (MCP_REDIS_TOOLS_ENABLED=false).",
+    "Voice jobs and results live in C5 for at most MCP_VOICE_RESULT_TTL_S and are bound to the caller (ADR 0013).",
+    "Third-party HTTP APIs are called only through DownstreamHttpClient, over https (ADR 0014).",
 ]
 
 # Trust boundaries (SDD §9.2)
@@ -33,6 +35,7 @@ tb4 = Boundary("TB4 Platform services")
 tb5 = Boundary("TB5 Supply chain")
 tb7 = Boundary("TB7 Identity provider")
 tb8 = Boundary("TB8 Deployment")
+tb9 = Boundary("TB9 Third-party APIs")
 
 # Data
 mcp_request = Data("MCP JSON-RPC request (tool name, arguments, headers)", classification=Classification.RESTRICTED)
@@ -48,6 +51,11 @@ jwks = Data("Issuer public signing keys (JWKS)", classification=Classification.P
 audit = Data("Audit records (subject, client, target, status)", classification=Classification.SENSITIVE)
 deploy_bundle = Data("Deploy files, image tag, short-lived pull token", classification=Classification.SECRET)
 packages = Data("Dependencies and base image", classification=Classification.PUBLIC)
+voice_state = Data("Voice jobs and results (owner, SKUs, parsed search words, spoken answer)",
+                   classification=Classification.RESTRICTED)
+downstream_call = Data("Downstream API request and response (query, catalog data)",
+                       classification=Classification.RESTRICTED)
+downstream_token = Data("Downstream OAuth client secret and access token", classification=Classification.SECRET)
 
 # Components (SDD §9.1)
 client = Actor("C1 MCP client / agent")
@@ -80,11 +88,12 @@ catalog.inBoundary = tb2
 catalog.isSQL = False
 catalog.storesSensitiveData = False
 
-ratelimit_redis = Datastore("C5 Rate-limit Redis")
+ratelimit_redis = Datastore("C5 Rate-limit and voice-state Redis")
 ratelimit_redis.inBoundary = tb2
 ratelimit_redis.isSQL = False
 ratelimit_redis.hasWriteAccess = True
 ratelimit_redis.isEncrypted = False
+ratelimit_redis.storesSensitiveData = False  # counters, plus voice state that expires in minutes (ADR 0013)
 
 tools_redis = Datastore("C6 Redis tools target (opt-in)")
 tools_redis.inBoundary = tb3
@@ -127,6 +136,9 @@ audit_store.storesSensitiveData = True  # subject may identify a person
 vm = Server("C17 Docker VM")
 vm.inBoundary = tb8
 vm.isHardened = True
+
+third_party = ExternalEntity("C18 Third-party API (opt-in, e.g. MCP_CATALOG_API_URL)")
+third_party.inBoundary = tb9
 
 # Data flows (SDD §9.3)
 df1 = Dataflow(client, edge, "DF1 MCP request")
@@ -211,6 +223,25 @@ df16.dstPort = 22
 df16.data = deploy_bundle
 df16.isEncrypted = True
 df16.authenticatesSource = True
+
+df18 = Dataflow(mcp, ratelimit_redis, "DF18 Voice jobs and results")
+df18.protocol = "Redis"
+df18.dstPort = 6379
+df18.data = voice_state
+df18.isEncrypted = False
+
+df19 = Dataflow(mcp, third_party, "DF19 Downstream API calls")
+df19.protocol = "HTTPS (DownstreamHttpClient)"
+df19.dstPort = 443
+df19.data = downstream_call
+df19.isEncrypted = True
+df19.authenticatesDestination = True
+
+df20 = Dataflow(mcp, third_party, "DF20 Downstream OAuth client credentials")
+df20.protocol = "HTTPS (OAuth 2.0 client credentials)"
+df20.dstPort = 443
+df20.data = downstream_token
+df20.isEncrypted = True
 
 if __name__ == "__main__":
     tm.process()
