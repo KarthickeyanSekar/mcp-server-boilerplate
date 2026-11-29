@@ -110,8 +110,8 @@ Dependencies are pinned with hashes (threat T10). After changing `pyproject.toml
 
 ```sh
 docker run --rm -v "$PWD":/src -w /src python:3.13-slim sh -c "pip install -q pip-tools && \
-  pip-compile -q --generate-hashes --allow-unsafe --strip-extras -o requirements.lock pyproject.toml && \
-  pip-compile -q --generate-hashes --allow-unsafe --strip-extras --extra dev -c requirements.lock -o requirements-dev.lock pyproject.toml"
+  pip-compile -q --generate-hashes --allow-unsafe --strip-extras -o requirements.lock.txt pyproject.toml && \
+  pip-compile -q --generate-hashes --allow-unsafe --strip-extras --extra dev -c requirements.lock.txt -o requirements-dev.lock.txt pyproject.toml"
 ```
 
-Add `--upgrade` (or `--upgrade-package <name>`) to take newer versions. CI fails if `requirements.lock` doesn't match `pyproject.toml`. Before merging a Dependabot PR, read the dependency's changelog: hashes stop tampering with a known release, not a malicious new one.
+Add `--upgrade` (or `--upgrade-package <name>`) to take newer versions. CI fails if `requirements.lock.txt` doesn't match `pyproject.toml`. Before merging a Dependabot PR, read the dependency's changelog: hashes stop tampering with a known release, not a malicious new one.

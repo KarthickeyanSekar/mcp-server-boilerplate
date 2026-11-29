@@ -8,8 +8,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 \
     MCP_HOST=0.0.0.0 MCP_PORT=8000
 
 WORKDIR /app
-COPY pyproject.toml requirements.lock ./
-RUN pip install --no-cache-dir --require-hashes -r requirements.lock
+COPY pyproject.toml requirements.lock.txt ./
+RUN pip install --no-cache-dir --require-hashes -r requirements.lock.txt
 COPY src ./src
 RUN pip install --no-cache-dir --no-deps . && useradd --uid 10001 --no-create-home app
 

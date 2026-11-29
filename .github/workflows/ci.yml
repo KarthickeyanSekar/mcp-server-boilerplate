@@ -14,23 +14,23 @@ jobs:
         with:
           python-version: "3.13"
           cache: pip
-          cache-dependency-path: requirements-dev.lock
+          cache-dependency-path: requirements-dev.lock.txt
       - name: Install locked dependencies (hashes required)
         run: |
-          pip install --require-hashes -r requirements-dev.lock
+          pip install --require-hashes -r requirements-dev.lock.txt
           pip install --no-deps -e .
       - name: Lock files match pyproject.toml
         run: |
           pip install pip-tools
           pip-compile -q --generate-hashes --allow-unsafe --strip-extras -o /tmp/r.lock pyproject.toml
-          diff <(grep -E '^[a-z0-9]' requirements.lock) <(grep -E '^[a-z0-9]' /tmp/r.lock) \
-            || (echo "requirements.lock is stale: re-run the lock command in docs/runbook.md" && exit 1)
+          diff <(grep -E '^[a-z0-9]' requirements.lock.txt) <(grep -E '^[a-z0-9]' /tmp/r.lock) \
+            || (echo "requirements.lock.txt is stale: re-run the lock command in docs/runbook.md" && exit 1)
       - name: Tests (incl. architecture and tool-contract checks)
         run: pytest -q
       - name: Dependency vulnerability scan
         run: |
           pip install pip-audit
-          pip-audit --skip-editable -r requirements.lock
+          pip-audit --skip-editable -r requirements.lock.txt
 
   image:
     needs: test

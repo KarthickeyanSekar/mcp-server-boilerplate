@@ -8,7 +8,7 @@ A production-oriented [Model Context Protocol](https://modelcontextprotocol.io) 
 
 ```bash
 python3 -m venv .venv
-.venv/bin/pip install --require-hashes -r requirements-dev.lock   # pinned, hashed (threat T10)
+.venv/bin/pip install --require-hashes -r requirements-dev.lock.txt   # pinned, hashed (threat T10)
 .venv/bin/pip install --no-deps -e .
 cp .env.example .env          # adjust settings if needed
 .venv/bin/mcp-server          # serves http://127.0.0.1:8000/mcp
@@ -29,7 +29,7 @@ What to configure, in order. Settings are environment variables (see [Configurat
 
 | # | Where | Step | How | Required? |
 |---|---|---|---|---|
-| 1 | Local | Install from the hashed lock files | `pip install --require-hashes -r requirements-dev.lock` then `pip install --no-deps -e .` | Yes |
+| 1 | Local | Install from the hashed lock files | `pip install --require-hashes -r requirements-dev.lock.txt` then `pip install --no-deps -e .` | Yes |
 | 2 | Local | Create `.env` | `cp .env.example .env`; defaults work on `localhost` | Yes |
 | 3 | Local | Check it runs | `.venv/bin/pytest -q`, then `.venv/bin/mcp-server` and `curl localhost:8000/healthz` | Yes |
 | 4 | Local | Connect a client | Postman or another MCP client at `http://localhost:8000/mcp` ([Testing with Postman](#testing-with-postman)) | Optional |

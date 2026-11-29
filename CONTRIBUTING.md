@@ -3,7 +3,7 @@
 ## Set up
 ```bash
 python3 -m venv .venv
-.venv/bin/pip install --require-hashes -r requirements-dev.lock
+.venv/bin/pip install --require-hashes -r requirements-dev.lock.txt
 .venv/bin/pip install --no-deps -e .
 cp .env.example .env
 .venv/bin/pytest -q
