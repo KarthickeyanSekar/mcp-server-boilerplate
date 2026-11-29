@@ -54,6 +54,12 @@ class FindProductsOut(BaseModel):
     items: list[SpokenItemOut]
     more_available: int
     understood: dict
+    needs_clarification: bool = Field(False, description=(
+        "True when the request was too vague to answer: `speak` is then a question for the user, "
+        "`options` the short answers they can give, and `items` is empty."))
+    options: list[str] = Field(default_factory=list, description="Choices to offer when needs_clarification is true.")
+    timed_out: bool = Field(False, description=(
+        "True when the catalog was too slow for a voice reply: `speak` offers to try again and `items` is empty."))
 
 
 class SearchResultOut(BaseModel):
@@ -135,11 +141,16 @@ def register_tools(mcp: MCPServer, service: ProductService, categories: list[str
         ) -> FindProductsOut:
             """Voice-first product finder. Pass the user's words as spoken; it handles spoken numbers,
             misheard names and price limits, and answers in one call with a sentence in `speak` you can
-            read aloud plus at most 3 items. Prefer this over search_products in voice conversations."""
+            read aloud plus at most 3 items. If the request is too vague it sets needs_clarification and
+            `speak` is a question: ask it, then call again with the user's answer. Prefer this over
+            search_products in voice conversations."""
             args = dict(utterance=utterance, max_price=max_price, in_stock_only=in_stock_only, category=category)
 
             async def run():
                 r = await voice.find(utterance, max_price, in_stock_only, category)
+                outcome = ("timed_out" if r.timed_out else "clarified" if r.needs_clarification
+                           else "answered" if r.matches else "no_match")
+                obs.VOICE_OUTCOMES.labels(outcome).inc()
                 u = r.understood
                 return FindProductsOut(
                     speak=r.speak,
@@ -148,6 +159,9 @@ def register_tools(mcp: MCPServer, service: ProductService, categories: list[str
                            for m in r.matches],
                     more_available=r.more_available,
                     understood={"terms": u.terms, "max_price": u.max_price, "in_stock_only": u.in_stock_only},
+                    needs_clarification=r.needs_clarification,
+                    options=r.options,
+                    timed_out=r.timed_out,
                 )
 
             return await _run_tool("find_products", args, run(), ctx,

@@ -165,9 +165,13 @@ class Settings:
     downstream_daily_quota: int = field(default_factory=lambda: int(os.getenv("MCP_DOWNSTREAM_DAILY_QUOTA", "0")))
     # Voice-first find_products tool (spoken input, `speak` output, max 3 items).
     voice_tools_enabled: bool = field(default_factory=lambda: os.getenv("MCP_VOICE_TOOLS_ENABLED", "true").strip().lower() in ("1", "true", "yes"))
+    # Longest find_products waits for the catalog before saying it's slow (silence breaks a voice call).
+    voice_deadline_s: float = field(default_factory=lambda: float(os.getenv("MCP_VOICE_DEADLINE_S", "1.5")))
     log_level: str = field(default_factory=lambda: os.getenv("MCP_LOG_LEVEL", "INFO"))
 
     def __post_init__(self) -> None:
+        if self.voice_deadline_s <= 0:
+            raise ValueError(f"MCP_VOICE_DEADLINE_S must be greater than 0; got {self.voice_deadline_s}")
         if not _SEMVER.match(self.service_version):
             raise ValueError(f"MCP_SERVICE_VERSION must be a semantic version like 1.2.3; got {self.service_version!r}")
         # The model must never see the rate-limit store (decision 0007).

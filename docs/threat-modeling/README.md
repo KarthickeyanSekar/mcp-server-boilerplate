@@ -5,7 +5,7 @@ Files to share with a threat-modeling reviewer or tool:
 | File | For |
 |---|---|
 | [../software-design-document.md](../software-design-document.md) | Human reviewers: components, trust boundaries, data flows, assets, controls, accepted risks |
-| [../threat-model.md](../threat-model.md) | Current threat register (T1 to T17) |
+| [../threat-model.md](../threat-model.md) | Current threat register (T1 to T20) |
 | [tm.py](tm.py) | Tools: [OWASP pytm](https://github.com/OWASP/pytm) model of the same system |
 
 ## Generating outputs from `tm.py`

@@ -64,7 +64,7 @@ def build_app(settings: Settings | None = None, repository: ProductRepository | 
         # Stateless, static tool list: no subscriptions/listen stream, so listChanged is false.
         subscriptions=False,
     )
-    voice = VoiceSearchService(repo) if settings.voice_tools_enabled else None
+    voice = VoiceSearchService(repo, deadline_s=settings.voice_deadline_s) if settings.voice_tools_enabled else None
     register_tools(mcp, service, CATEGORIES, settings.max_output_chars, voice)
     register_catalog_extras(mcp, CATEGORIES)
     rt = settings.redis_tools
