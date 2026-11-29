@@ -22,6 +22,7 @@ In VS Code, use the **Run and Debug** panel: "MCP server (local)", "Tests (all)"
 ```bash
 docker compose -f deploy/docker-compose.yml up --build
 ```
+Add `--profile observability` for Prometheus (http://localhost:9090) and the Grafana traffic dashboard (http://localhost:3000).
 
 ## Setup checklist
 
@@ -44,7 +45,7 @@ What to configure, in order. Settings are environment variables (see [Configurat
 | 13 | Production | Behind a load balancer | `MCP_TRUSTED_PROXIES` | Yes, if behind one |
 | 14 | Production | 2+ instances | `MCP_REDIS_URL` for shared rate limits | Yes, if more than one instance |
 | 15 | Production | Build identity | `docker build --build-arg MCP_BUILD_ID=$(git rev-parse --short HEAD) .` | Recommended |
-| 16 | Production | Observability | `OTEL_EXPORTER_OTLP_ENDPOINT`; scrape `/metrics`; load [prometheus-alerts.yml](deploy/prometheus-alerts.yml) | Recommended |
+| 16 | Production | Observability | `OTEL_EXPORTER_OTLP_ENDPOINT`; scrape `/metrics`; load [prometheus-alerts.yml](deploy/prometheus-alerts.yml) and the [Grafana dashboard](deploy/grafana/dashboards/mcp-traffic.json) | Recommended |
 | 17 | Production | Cost cap | `MCP_DOWNSTREAM_DAILY_QUOTA` before connecting a paid API | Yes, if a paid API is used |
 
 ## Testing with Postman

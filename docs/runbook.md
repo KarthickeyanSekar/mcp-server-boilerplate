@@ -1,7 +1,7 @@
 # Runbook
 
 **Service:** product-catalog MCP server · **Owner:** _to assign_ · **On-call:** _to assign_
-**Dashboards:** Prometheus metrics at `/metrics` (internal only) · **Alerts:** `deploy/prometheus-alerts.yml`
+**Dashboards:** Grafana "MCP server: traffic" (`deploy/grafana/dashboards/mcp-traffic.json`; see [Dashboard](#dashboard)) · metrics at `/metrics` (internal only) · **Alerts:** `deploy/prometheus-alerts.yml`
 
 ## Quick reference
 
@@ -62,6 +62,22 @@
 2. Check whether the spend is legitimate: look at `mcp_tool_calls_total` by tool and the top clients in access logs
 3. Cache hit rate: `rate(mcp_cache_events_total{result="hit"}[1h]) / rate(mcp_cache_events_total[1h])`. If it's low, raise `MCP_CACHE_TTL_S`.
 4. To raise the cap, change `MCP_DOWNSTREAM_DAILY_QUOTA` and redeploy (this resets today's in-process count)
+
+## Dashboard
+`deploy/grafana/dashboards/mcp-traffic.json` is a Grafana dashboard over the `/metrics` series: requests/min, 5xx rate, rejections (429/503), and per tool: calls, outcomes, p95 latency and error ratio; plus rate limits by limiter, agent loops, in-flight requests per instance, cache hit ratio and downstream quota/circuit.
+
+- **Local:** `docker compose -f deploy/docker-compose.yml --profile observability up --build`, then Grafana at http://localhost:3000 (anonymous viewer) and Prometheus at http://localhost:9090. Prometheus scrapes each replica directly and loads `prometheus-alerts.yml`.
+- **Production:** import the JSON into your Grafana and point its `prometheus` datasource (uid `prometheus`) at the Prometheus that scrapes the servers.
+
+### Traffic by client
+Client IPs are deliberately **not** metric labels (unbounded cardinality without auth). Per-client traffic comes from the JSON access log (`msg: "request"`, field `client` = IP, or IP plus `X-Client-Id`). Top clients and their 429 counts:
+
+```sh
+docker compose -f deploy/docker-compose.yml logs --no-log-prefix mcp | grep "^{" | \
+  jq -s -r 'map(select(.msg=="request")) | group_by(.client) | map({client: .[0].client, requests: length, rejected: map(select(.status==429)) | length}) | sort_by(-.requests) | .[:10][] | "\(.requests)\t\(.rejected)\t\(.client)"'
+```
+
+In production, run the same grouping in your log store. Behind nginx or a load balancer, set `MCP_TRUSTED_PROXIES` or every request shows the proxy's IP.
 
 ## Common procedures
 
