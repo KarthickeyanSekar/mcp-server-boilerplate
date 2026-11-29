@@ -6,11 +6,14 @@ from mcp.server.caching import CACHEABLE_METHODS, CacheHint
 from mcp.server.transport_security import TransportSecuritySettings
 
 from . import __version__
+from .application.authorization import AuthorizationPolicy
 from .application.keyspace_service import KeyspaceService
 from .application.product_service import ProductService
 from .application.voice_search import VoiceSearchService
 from .config import Settings
+from .domain.auth import ALL_SCOPES
 from .domain.ports import ProductRepository
+from .infrastructure.jwt_verifier import JwksTokenVerifier
 from .infrastructure.logging_setup import configure as configure_logging
 from .infrastructure.observability import setup_tracing
 from .infrastructure.product_repository import (
@@ -39,7 +42,7 @@ CACHE_HINTS = {method: CacheHint(ttl_ms=5 * 60 * 1000, scope="public") for metho
 
 
 def build_app(settings: Settings | None = None, repository: ProductRepository | None = None, limiters=None,
-              keyspace_reader=None):
+              keyspace_reader=None, token_verifier=None):
     settings = settings or Settings()
     repo: ProductRepository = ResilientProductRepository(
         repository or InMemoryProductRepository(), settings.downstream_timeout_s
@@ -83,7 +86,19 @@ def build_app(settings: Settings | None = None, repository: ProductRepository | 
             allowed_origins=settings.allowed_origins,
         ),
     )
-    return GuardMiddleware(app, settings, limiters)
+    auth = settings.auth
+    policy = AuthorizationPolicy(auth.mode, frozenset(auth.anonymous_scopes))
+    verifier, metadata = None, None
+    if auth.enabled:
+        verifier = token_verifier or JwksTokenVerifier(auth.issuer, auth.resource_url, auth.jwks_url, auth.algorithms)
+        metadata = {  # RFC 9728
+            "resource": auth.resource_url,
+            "authorization_servers": [auth.issuer],
+            "scopes_supported": [s for s in ALL_SCOPES if rt.enabled or not s.startswith("redis")],
+            "bearer_methods_supported": ["header"],
+            "resource_name": "product-catalog MCP server",
+        }
+    return GuardMiddleware(app, settings, limiters, verifier=verifier, policy=policy, resource_metadata=metadata)
 
 
 def main() -> None:
