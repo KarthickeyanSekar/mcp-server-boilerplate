@@ -87,7 +87,7 @@ prometheus.inBoundary = tb2
 
 grafana = Process("C8 Grafana")
 grafana.inBoundary = tb2
-grafana.implementsAuthenticationScheme = False  # anonymous Viewer, loopback-bound
+grafana.implementsAuthenticationScheme = True  # login required (T17), loopback-bound
 
 otlp = ExternalEntity("C9 OTLP collector")
 otlp.inBoundary = tb4

@@ -73,9 +73,11 @@
 ## Dashboard
 `deploy/observability/grafana/dashboards/mcp-traffic.json` is a Grafana dashboard over the `/metrics` series: requests/min, 5xx rate, rejections (429/503), and per tool: calls, outcomes, p95 latency and error ratio; plus rate limits by limiter, agent loops, in-flight requests per instance, cache hit ratio and downstream quota/circuit.
 
+First copy `deploy/observability/.env.example` to `.env` and set `GF_ADMIN_PASSWORD`; Grafana requires a login (threat T17), and compose won't start without it.
+
 One Prometheus and Grafana serve every MCP server ([decision 0010](decisions/0010-shared-observability-stack.md)); they live in `deploy/observability/`, separate from the server stack. Pick a server with the **MCP server** dropdown (the `service` label), or leave it on All.
 
-- **Local:** start the servers (`docker compose -f deploy/docker-compose.yml up --build`), then `docker compose -f deploy/observability/docker-compose.yml -f deploy/observability/docker-compose.local.yml up -d`. Grafana at http://localhost:3000 (anonymous viewer), Prometheus at http://localhost:9090. The `mcp-local` job scrapes each replica directly and loads `prometheus-alerts.yml`.
+- **Local:** start the servers (`docker compose -f deploy/docker-compose.yml up --build`), then `docker compose -f deploy/observability/docker-compose.yml -f deploy/observability/docker-compose.local.yml up -d`. Grafana at http://localhost:3000 (log in as `GF_ADMIN_USER`), Prometheus at http://localhost:9090. The `mcp-local` job scrapes each replica directly and loads `prometheus-alerts.yml`.
 - **Production:** deploy `deploy/observability/` once, on a monitoring host on the same private network as the servers: `docker compose -f deploy/observability/docker-compose.yml up -d`.
 - **Add a server:** on the monitoring host, copy `targets/servers.yml.example` to `targets/<name>.yml` and list each replica's private `host:8000` with a unique `service` label. Prometheus picks it up within a minute, no restart. Check http://localhost:9090/targets. Don't open `/metrics` through nginx to make this work (threat T16).
 - **Add a server's Redis:** each server stack runs a `redis-exporter` (port 9121, internal only). Copy `targets/redis/redis.yml.example` to `targets/redis/<name>.yml` with the same `service` label as the server.
