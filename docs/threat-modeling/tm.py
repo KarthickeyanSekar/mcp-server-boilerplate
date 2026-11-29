@@ -9,15 +9,19 @@ from pytm import TM, Actor, Boundary, Classification, Data, Dataflow, Datastore,
 
 tm = TM("Product Catalog MCP Server")
 tm.description = (
-    "Read-only MCP server exposing product catalog tools (and opt-in read-only Redis tools) "
-    "to AI agents over stateless Streamable HTTP. Internal network only, no authentication until Phase 4."
+    "MCP server exposing product catalog tools (and opt-in Redis tools: read-only by default, guarded "
+    "single-key writes with auth) to AI agents over stateless Streamable HTTP. Internal network only. "
+    "OAuth 2.1 resource server (JWT + scopes), staged off -> optional -> required."
 )
 tm.isOrdered = True
 tm.mergeResponses = True
 tm.assumptions = [
     "Reachable only from the internal network (ADR 0001).",
-    "No authentication or authorization until Phase 4.",
-    "All tools are read-only; Redis readwrite mode is refused at startup.",
+    "MCP_AUTH_MODE defaults to off; deployments move to optional, then required (ADR 0011).",
+    "Tokens are short-lived JWTs from a trusted IdP, audience-bound to this server.",
+    "Only redis_set, redis_hset, redis_del write; they need readwrite mode, auth, redis:write, "
+    "an allow-listed key and a signed confirmation from a dry run (ADR 0012).",
+    "Every tool is read-only or idempotent, because nginx retries POSTs.",
     "Redis tools are off by default (MCP_REDIS_TOOLS_ENABLED=false).",
 ]
 
@@ -27,6 +31,8 @@ tb2 = Boundary("TB2 Container network")
 tb3 = Boundary("TB3 Developer data")
 tb4 = Boundary("TB4 Platform services")
 tb5 = Boundary("TB5 Supply chain")
+tb7 = Boundary("TB7 Identity provider")
+tb8 = Boundary("TB8 Deployment")
 
 # Data
 mcp_request = Data("MCP JSON-RPC request (tool name, arguments, headers)", classification=Classification.RESTRICTED)
@@ -37,6 +43,10 @@ metrics = Data("Prometheus metrics", classification=Classification.RESTRICTED)
 spans = Data("Trace spans (no argument values)", classification=Classification.RESTRICTED)
 logs = Data("Redacted JSON logs", classification=Classification.RESTRICTED)
 secrets = Data("Env secrets (Redis URLs, quotas)", classification=Classification.SECRET)
+token = Data("OAuth access token (JWT)", classification=Classification.SECRET)
+jwks = Data("Issuer public signing keys (JWKS)", classification=Classification.PUBLIC)
+audit = Data("Audit records (subject, client, target, status)", classification=Classification.SENSITIVE)
+deploy_bundle = Data("Deploy files, image tag, short-lived pull token", classification=Classification.SECRET)
 packages = Data("Dependencies and base image", classification=Classification.PUBLIC)
 
 # Components (SDD §9.1)
@@ -53,15 +63,16 @@ edge.implementsAuthenticationScheme = False
 
 mcp = Process("C3 MCP server")
 mcp.inBoundary = tb2
-mcp.implementsAuthenticationScheme = False
-mcp.authorizesSource = False
+mcp.implementsAuthenticationScheme = True  # JWT validation when MCP_AUTH_MODE != off
+mcp.authorizesSource = True  # scope per request
+mcp.authenticatesDestination = False
 mcp.validatesInput = True
 mcp.sanitizesInput = True
 mcp.checksInputBounds = True
 mcp.handlesResourceConsumption = True  # rate limits, loop detection, concurrency cap, quota
 mcp.handlesCrashes = True
 mcp.isHardened = True  # non-root, read-only root FS
-mcp.hasAccessControl = False
+mcp.hasAccessControl = True  # scopes; redis:write never anonymous
 mcp.encodesOutput = True
 
 catalog = Datastore("C4 Catalog repository")
@@ -79,7 +90,7 @@ tools_redis = Datastore("C6 Redis tools target (opt-in)")
 tools_redis.inBoundary = tb3
 tools_redis.isSQL = False
 tools_redis.storesSensitiveData = True
-tools_redis.hasWriteAccess = False
+tools_redis.hasWriteAccess = True  # readwrite mode only: SET/HSET/DEL, one allow-listed key
 tools_redis.isEncrypted = False
 
 prometheus = Process("C7 Prometheus")
@@ -105,13 +116,25 @@ ci.inBoundary = tb5
 registry = ExternalEntity("C13 PyPI, Docker Hub, GHCR")
 registry.inBoundary = tb5
 
+idp = ExternalEntity("C15 OAuth authorization server (IdP)")
+idp.inBoundary = tb7
+
+audit_store = Datastore("C16 Audit log store")
+audit_store.inBoundary = tb4
+audit_store.storesLogData = True
+audit_store.storesSensitiveData = True  # subject may identify a person
+
+vm = Server("C17 Docker VM")
+vm.inBoundary = tb8
+vm.isHardened = True
+
 # Data flows (SDD §9.3)
 df1 = Dataflow(client, edge, "DF1 MCP request")
 df1.protocol = "HTTPS (JSON-RPC 2.0)"
 df1.dstPort = 8080
 df1.data = mcp_request
 df1.isEncrypted = True  # TLS at ingress
-df1.authenticatesSource = False
+df1.authenticatesSource = True  # bearer token when auth is on (off by default)
 
 df2 = Dataflow(edge, client, "DF2 MCP response")
 df2.protocol = "HTTPS (JSON / SSE)"
@@ -135,7 +158,7 @@ df5.dstPort = 6379
 df5.data = rate_counters
 df5.isEncrypted = False
 
-df6 = Dataflow(mcp, tools_redis, "DF6 Redis read commands")
+df6 = Dataflow(mcp, tools_redis, "DF6 Redis reads and guarded writes")
 df6.protocol = "Redis (redis:// or rediss://)"
 df6.dstPort = 6379
 df6.data = redis_data
@@ -167,6 +190,27 @@ df12 = Dataflow(grafana, prometheus, "DF12 PromQL queries")
 df12.protocol = "HTTP"
 df12.dstPort = 9090
 df12.data = metrics
+
+df13 = Dataflow(client, idp, "DF13 OAuth authorization flow")
+df13.protocol = "HTTPS (OAuth 2.1)"
+df13.data = token
+df13.isEncrypted = True
+
+df14 = Dataflow(mcp, idp, "DF14 Fetch JWKS")
+df14.protocol = "HTTPS"
+df14.data = jwks
+df14.isEncrypted = True
+
+df15 = Dataflow(mcp, audit_store, "DF15 Write audit records")
+df15.protocol = "log pipeline"
+df15.data = audit
+
+df16 = Dataflow(ci, vm, "DF16 Deploy over SSH")
+df16.protocol = "SSH (pinned host key)"
+df16.dstPort = 22
+df16.data = deploy_bundle
+df16.isEncrypted = True
+df16.authenticatesSource = True
 
 if __name__ == "__main__":
     tm.process()
