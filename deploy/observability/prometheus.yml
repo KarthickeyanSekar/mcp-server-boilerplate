@@ -1,11 +1,24 @@
-# Scrapes every mcp replica on the compose network (DNS A records), not through nginx,
-# because nginx blocks /metrics from outside (runbook: edge rules).
+# Central Prometheus for every MCP server (decision 0010). One instance scrapes the whole fleet;
+# each target carries a `service` label that the dashboard and alerts group by.
+# Targets are scraped directly, never through nginx, because nginx blocks /metrics (threat model T16).
 global:
   scrape_interval: 15s
 rule_files: [/etc/prometheus/alerts.yml]
 scrape_configs:
+  # Fleet: one file per server (or per environment) in targets/. Prometheus re-reads them
+  # without a restart, so adding the 21st server is a new file, not a redeploy.
   - job_name: mcp
+    file_sd_configs:
+      - files: [/etc/prometheus/targets/*.yml]
+        refresh_interval: 1m
+
+  # Local dev only: every replica of deploy/docker-compose.yml, found by compose DNS.
+  # Resolves to nothing (no targets, no alerts) when that network isn't attached.
+  - job_name: mcp-local
     dns_sd_configs:
       - names: [mcp]
         type: A
         port: 8000
+    relabel_configs:
+      - target_label: service
+        replacement: local

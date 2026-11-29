@@ -6,7 +6,15 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 Remaining: Phase 2 deploy pipeline (needs a hosting target), owner and on-call, 2 weeks of SLOs in production. Phase 3 first paid eval runs (catalog and Redis suites).
 
 ### Added
-- Traffic dashboard: Grafana `deploy/grafana/dashboards/mcp-traffic.json` (by tool, rejections, latency, cache, quota) and an opt-in `observability` compose profile with Prometheus (scrapes every replica, loads the alert rules) and Grafana. Traffic by client from the access logs ([runbook](docs/runbook.md#dashboard))
+- Software design document (`docs/software-design-document.md`) and an OWASP pytm model (`docs/threat-modeling/tm.py`) for threat-modeling reviews and tools. `find_products` added to the tool catalog; threats T15 (voice input), T16 (unencrypted internal traffic) and T17 (anonymous Grafana) added to the threat model
+- Traffic dashboard: Grafana `deploy/observability/grafana/dashboards/mcp-traffic.json` (by tool, rejections, latency, cache, quota). Traffic by client from the access logs ([runbook](docs/runbook.md#dashboard))
+- Shared observability stack `deploy/observability/` ([decision 0010](docs/decisions/0010-shared-observability-stack.md)): one Prometheus and Grafana for every MCP server instead of one per server. Servers are added as scrape targets in `targets/*.yml` (no restart) with a `service` label; the dashboard gets an **MCP server** filter and alerts fire per server and name it. `docker-compose.local.yml` keeps the one-laptop setup
+
+### Changed
+- The `observability` compose profile is removed from `deploy/docker-compose.yml`, and `deploy/vm/deploy.sh` no longer starts Prometheus or Grafana; run `deploy/observability/` instead
+
+### Fixed
+- `MCPInstanceDown` alert matched `job="mcp-server"`, which no scrape job used, so it could never fire
 - Compose project is named `mcp-server` (containers `mcp-server-*`, image `mcp-server:local`) instead of taking the folder name `deploy`
 
 ### Added

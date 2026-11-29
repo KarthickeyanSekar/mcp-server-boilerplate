@@ -1,27 +1,27 @@
-# Prometheus alerting rules matching the SLOs in docs/mcp-server-production-requirements.md §3 and §8.
+# Prometheus alerting rules, evaluated per MCP server (`service` label), matching the SLOs in docs/mcp-server-production-requirements.md §3 and §8.
 groups:
   - name: mcp-server
     rules:
       - alert: MCPHighErrorRate
         expr: |
-          sum(rate(mcp_tool_calls_total{outcome=~"error|unavailable"}[5m]))
-            / clamp_min(sum(rate(mcp_tool_calls_total[5m])), 1e-9) > 0.02
+          sum by (service) (rate(mcp_tool_calls_total{outcome=~"error|unavailable"}[5m]))
+            / clamp_min(sum by (service) (rate(mcp_tool_calls_total[5m])), 1e-9) > 0.02
         for: 5m
         labels: {severity: page}
         annotations:
-          summary: "Tool error rate above 2%"
+          summary: "{{ $labels.service }}: tool error rate above 2%"
           runbook: "docs/runbook.md#high-error-rate"
 
       - alert: MCPLatencyOverSLO
-        expr: histogram_quantile(0.95, sum by (le, tool) (rate(mcp_tool_call_seconds_bucket[5m]))) > 0.5
+        expr: histogram_quantile(0.95, sum by (service, le, tool) (rate(mcp_tool_call_seconds_bucket[5m]))) > 0.5
         for: 10m
         labels: {severity: ticket}
         annotations:
-          summary: "p95 latency over 500 ms for {{ $labels.tool }}"
+          summary: "{{ $labels.service }}: p95 latency over 500 ms for {{ $labels.tool }}"
           runbook: "docs/runbook.md#slow-responses"
 
       - alert: MCPRateLimitSpike
-        expr: sum(rate(mcp_rate_limited_total[5m])) * 60 > 100
+        expr: sum by (service) (rate(mcp_rate_limited_total[5m])) * 60 > 100
         for: 5m
         labels: {severity: ticket}
         annotations:
@@ -29,7 +29,7 @@ groups:
           runbook: "docs/runbook.md#rate-limit-spike-or-abuse"
 
       - alert: MCPOverloaded
-        expr: sum(rate(mcp_overloaded_total[5m])) > 0
+        expr: sum by (service) (rate(mcp_overloaded_total[5m])) > 0
         for: 5m
         labels: {severity: ticket}
         annotations:
@@ -37,7 +37,7 @@ groups:
           runbook: "docs/runbook.md#scale-out"
 
       - alert: MCPCircuitOpen
-        expr: max(mcp_downstream_circuit_open) == 1
+        expr: max by (service) (mcp_downstream_circuit_open) == 1
         for: 2m
         labels: {severity: page}
         annotations:
@@ -45,15 +45,15 @@ groups:
           runbook: "docs/runbook.md#downstream-outage"
 
       - alert: MCPInstanceDown
-        expr: up{job="mcp-server"} == 0
+        expr: up{job=~"mcp|mcp-local"} == 0
         for: 2m
         labels: {severity: page}
         annotations:
-          summary: "MCP instance {{ $labels.instance }} is down"
+          summary: "{{ $labels.service }}: MCP instance {{ $labels.instance }} is down"
           runbook: "docs/runbook.md#instance-down"
 
       - alert: MCPAgentLoopDetected
-        expr: sum(rate(mcp_agent_loops_detected_total[10m])) * 600 > 5
+        expr: sum by (service) (rate(mcp_agent_loops_detected_total[10m])) * 600 > 5
         for: 0m
         labels: {severity: ticket}
         annotations:
@@ -61,7 +61,7 @@ groups:
           runbook: "docs/runbook.md#agent-loop-detected"
 
       - alert: MCPDownstreamQuotaNearlyUsed
-        expr: max(mcp_downstream_quota_used) > 0.8 * scalar(mcp_downstream_quota_limit or vector(1e12))
+        expr: max by (service) (mcp_downstream_quota_used) > 0.8 * max by (service) (mcp_downstream_quota_limit)
         for: 5m
         labels: {severity: ticket}
         annotations:
@@ -69,7 +69,7 @@ groups:
           runbook: "docs/runbook.md#downstream-quota-exhausted"
 
       - alert: MCPDownstreamQuotaExhausted
-        expr: sum(rate(mcp_downstream_quota_rejected_total[5m])) > 0
+        expr: sum by (service) (rate(mcp_downstream_quota_rejected_total[5m])) > 0
         for: 1m
         labels: {severity: page}
         annotations:
