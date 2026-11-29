@@ -63,7 +63,16 @@ jobs:
           REPO: ghcr.io/${{ github.repository_owner }}/mcp-server
         run: |
           REPO=${REPO,,}; TAG=${GITHUB_SHA::7}
+          VERSION=$(python3 -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')
           echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
           docker build --build-arg MCP_BUILD_ID="$TAG" -t "$REPO:$TAG" -t "$REPO:main" .
           docker push "$REPO:$TAG" && docker push "$REPO:main"
           echo "Published \`$REPO:$TAG\`" >> "$GITHUB_STEP_SUMMARY"
+          # Version tags are immutable: the first main build of a version gets `:<version>`, later builds
+          # with the same version (docs, fixes before the next bump) never move it.
+          if docker manifest inspect "$REPO:$VERSION" >/dev/null 2>&1; then
+            echo "\`$REPO:$VERSION\` already exists; left unchanged" >> "$GITHUB_STEP_SUMMARY"
+          else
+            docker tag "$REPO:$TAG" "$REPO:$VERSION" && docker push "$REPO:$VERSION"
+            echo "Tagged \`$REPO:$VERSION\`" >> "$GITHUB_STEP_SUMMARY"
+          fi

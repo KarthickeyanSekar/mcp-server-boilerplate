@@ -183,6 +183,9 @@ class Settings:
     voice_result_ttl_s: float = field(default_factory=lambda: float(os.getenv("MCP_VOICE_RESULT_TTL_S", "300")))
     voice_job_timeout_s: float = field(default_factory=lambda: float(os.getenv("MCP_VOICE_JOB_TIMEOUT_S", "30")))
     voice_max_jobs: int = field(default_factory=lambda: int(os.getenv("MCP_VOICE_MAX_JOBS", "100")))
+    # On SIGTERM, seconds to let background jobs finish before marking them failed. Keep below Uvicorn's
+    # 20 s graceful shutdown and deploy.sh's `docker stop -t 25`.
+    job_drain_s: float = field(default_factory=lambda: float(os.getenv("MCP_JOB_DRAIN_S", "15")))
     # Deadline per deferrable tool (decision 0014): past it the tool returns a job_id instead of
     # blocking. Tools not listed use MCP_VOICE_DEADLINE_S. e.g. "find_products=1.5,lookup_order=3".
     tool_deadlines: dict[str, float] = field(default_factory=lambda: _float_pairs("MCP_TOOL_DEADLINES", ""))
@@ -211,7 +214,8 @@ class Settings:
         for name, value in (("MCP_VOICE_DEADLINE_S", self.voice_deadline_s),
                             ("MCP_VOICE_RESULT_TTL_S", self.voice_result_ttl_s),
                             ("MCP_VOICE_JOB_TIMEOUT_S", self.voice_job_timeout_s),
-                            ("MCP_VOICE_MAX_JOBS", self.voice_max_jobs)):
+                            ("MCP_VOICE_MAX_JOBS", self.voice_max_jobs),
+                            ("MCP_JOB_DRAIN_S", self.job_drain_s)):
             if value <= 0:
                 raise ValueError(f"{name} must be greater than 0; got {value}")
         for tool, seconds in self.tool_deadlines.items():

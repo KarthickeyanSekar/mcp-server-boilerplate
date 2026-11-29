@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import contextlib
+import logging
+
 from mcp.server.caching import CACHEABLE_METHODS, CacheHint
 from mcp.server.transport_security import TransportSecuritySettings
 
@@ -42,6 +45,7 @@ from .interface.redis_tools import REDIS_TOOLS, REDIS_WRITE_TOOLS, register_redi
 from .interface.strict_server import StrictMCPServer
 
 VERSION = __version__
+log = logging.getLogger("mcp_server.bootstrap")
 
 # MCP 2026-07-28: list/discover results carry ttlMs + cacheScope. The tool list is static
 # and identical for every caller (no auth), so clients may cache it and share it.
@@ -55,6 +59,24 @@ def _catalog_client(settings: Settings) -> DownstreamHttpClient:
                                   settings.catalog_api_client_secret)
     return DownstreamHttpClient(settings.catalog_api_url, name="catalog-api", timeout_s=settings.downstream_timeout_s,
                                 credentials=creds)
+
+
+def _drain_jobs_on_shutdown(app, jobs: BackgroundJobs, drain_s: float) -> None:
+    """Rolling deploys stop replicas with SIGTERM (deploy/vm/deploy.sh). Uvicorn drains HTTP requests, not
+    background jobs, so finish or fail those too; otherwise callers poll a dead job until its TTL."""
+    inner = app.router.lifespan_context
+
+    @contextlib.asynccontextmanager
+    async def lifespan(a):
+        async with inner(a) as state:
+            try:
+                yield state
+            finally:
+                failed = await jobs.drain(drain_s)
+                if failed:
+                    log.warning("background jobs stopped at shutdown", extra={"failed": failed})
+
+    app.router.lifespan_context = lifespan
 
 
 def build_app(settings: Settings | None = None, repository: ProductRepository | None = None, limiters=None,
@@ -89,7 +111,7 @@ def build_app(settings: Settings | None = None, repository: ProductRepository | 
         store = voice_store or (RedisShortLivedStore.from_url(settings.redis_url) if settings.redis_url
                                 else InMemoryShortLivedStore())
         jobs = BackgroundJobs(store, deadline_s=settings.voice_deadline_s, ttl_s=settings.voice_result_ttl_s,
-                              max_jobs=settings.voice_max_jobs)
+                              max_jobs=settings.voice_max_jobs, job_timeout_s=settings.voice_job_timeout_s)
     if settings.voice_tools_enabled:
         voice = VoiceSessionService(VoiceSearchService(repo), repo, jobs, job_timeout_s=settings.voice_job_timeout_s,
                                     deadline_s=settings.tool_deadlines.get("find_products"))
@@ -124,6 +146,8 @@ def build_app(settings: Settings | None = None, repository: ProductRepository | 
             allowed_origins=settings.allowed_origins,
         ),
     )
+    if jobs is not None:
+        _drain_jobs_on_shutdown(app, jobs, settings.job_drain_s)
     auth = settings.auth
     write_tools = frozenset(REDIS_WRITE_TOOLS) if rt.enabled and not rt.read_only else frozenset()
     policy = AuthorizationPolicy(auth.mode, frozenset(auth.anonymous_scopes), write_tools)

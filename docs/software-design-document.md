@@ -5,7 +5,7 @@
 | Field | Value |
 |---|---|
 | **System** | Product Catalog MCP Server (`mcp-server`) |
-| **Software version** | 0.11.0 |
+| **Software version** | 0.11.1 |
 | **MCP specification** | 2026-07-28, dual-era (also serves 2025-11-25 and 2025-06-18 clients) |
 | **Document status** | Living document. Update in the same pull request as any change to exposure, tools, data stores, external calls or authentication. |
 | **Owner** | See [CODEOWNERS](../.github/CODEOWNERS). Service owner and on-call: to assign ([runbook](runbook.md)). |
@@ -289,7 +289,7 @@ sequenceDiagram
 | `domain/auth.py` | Identity | `Principal(subject, scopes, client_id)`, scope constants, `InvalidToken`, `TokenVerifier` port |
 | `application/product_service.py` | Search and get rules | Pagination, not-found rules, readiness check |
 | `application/voice_search.py` | Voice finding | Spoken numbers to digits, price cues ("under", "up to"), stock cues, stop words, fuzzy match (threshold 0.8), max 3 spoken items, spoken prices |
-| `application/background_jobs.py` | Background jobs (ADR 0013) | Run work against a deadline or hand back a `job_id` (96 random bits); status pending/done/failed/cancelled; bound to owner and kind; at most `MCP_VOICE_MAX_JOBS` per instance; cancel across instances by flag |
+| `application/background_jobs.py` | Background jobs (ADR 0013) | Run work against a deadline or hand back a `job_id` (96 random bits); status pending/done/failed/cancelled; bound to owner and kind; lease (job timeout + 5 s) turns a lost job into failed; drained on shutdown (`MCP_JOB_DRAIN_S`); at most `MCP_VOICE_MAX_JOBS` per instance; cancel across instances by flag |
 | `application/voice_sessions.py` | Voice follow-ups | `find_products` on the job runner; result handles (SKUs only, TTL `MCP_VOICE_RESULT_TTL_S`); `describe_match` reads details fresh |
 | `application/keyspace_service.py` | Redis rules | Prefix enforcement, type checks, result caps, decoding, binary detection |
 | `application/keyspace_writes.py` | Guarded writes | Prefix + allow-list check; value cap; TTL 1 s to 30 days; no type replacement; dry run returns before/after and an HMAC-SHA256 confirmation over operation, key, arguments, caller and previewed-value fingerprint, valid 300 s; apply only if the value still matches; repeat returns "Already applied." |
@@ -471,6 +471,7 @@ All settings are environment variables, read in [config.py](../src/mcp_server/co
 | | `MCP_VOICE_RESULT_TTL_S` | `300` | Jobs and result handles |
 | | `MCP_VOICE_JOB_TIMEOUT_S` | `30` | Longest background search |
 | | `MCP_VOICE_MAX_JOBS` | `100` | Per instance |
+| | `MCP_JOB_DRAIN_S` | `15` | Shutdown drain for background jobs; < 20 |
 | Deferred tools | `MCP_TOOL_DEADLINES` | empty | `tool=seconds,…`; > 0 |
 | Catalog API | `MCP_CATALOG_API_URL` | empty (sample data) | https unless localhost |
 | | `MCP_CATALOG_API_TOKEN_URL`, `_CLIENT_ID`, `_CLIENT_SECRET` | empty | All three or none; secret is **secret** |
@@ -892,7 +893,7 @@ See [runbook.md](runbook.md) for each alert's steps. Summary:
 - **Shared Grafana admin account (T17).** Login is required; add per-person accounts or SSO before wider use.
 - **Stale data up to 30 s** from the cache.
 - **Anonymous voice jobs share one owner (T21).** Only the 96-bit id protects them until `MCP_AUTH_MODE=required`.
-- **Background jobs run in-process (ADR 0014).** A restart or redeploy loses running jobs, which then read as not found; a cancel on another replica only discards the result. Move to a queue and workers if jobs must survive restarts ([slow-downstreams.md](slow-downstreams.md#is-it-scalable)).
+- **Background jobs run in-process (ADR 0014).** A restart or redeploy stops running jobs: they get `MCP_JOB_DRAIN_S` to finish, then read as failed ("try again"), and the lease covers crashes; a cancel on another replica only discards the result. Move to a queue and workers if jobs must survive restarts ([slow-downstreams.md](slow-downstreams.md#is-it-scalable)).
 - **Without `MCP_REDIS_URL`, voice follow-ups are single-instance.** A follow-up on another replica gets "not found".
 
 ### 18.2 Open issues
@@ -909,7 +910,6 @@ See [runbook.md](runbook.md) for each alert's steps. Summary:
 | 2 weeks of production SLOs | Phase 2 exit |
 | First paid eval runs (catalog and Redis) | Phase 3 |
 | Quota counter is per instance (catalog `MCP_DOWNSTREAM_DAILY_QUOTA` and `DownstreamHttpClient` quotas, T22); move to a Redis counter if a paid API bills across instances | When a paid API connects |
-| Rolling deploy verified with voice jobs in flight | Before the next release |
 
 ### 18.3 Roadmap ([mcp-server-roadmap.md](mcp-server-roadmap.md))
 
