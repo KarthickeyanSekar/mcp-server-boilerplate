@@ -20,6 +20,17 @@ def _list(name: str, default: str) -> list[str]:
     return [v.strip() for v in os.getenv(name, default).split(",") if v.strip()]
 
 
+def _float_pairs(name: str, default: str) -> dict[str, float]:
+    out = {}
+    for item in _list(name, default):
+        key, _, value = item.partition("=")
+        try:
+            out[key.strip()] = float(value)
+        except ValueError:
+            raise ValueError(f"{name}: '{item}' must look like tool_name=seconds, e.g. lookup_order=3") from None
+    return out
+
+
 def _pairs(name: str, default: str) -> dict[str, int]:
     out = {}
     for item in _list(name, default):
@@ -158,7 +169,7 @@ class Settings:
     cache_ttl_s: float = field(default_factory=lambda: float(os.getenv("MCP_CACHE_TTL_S", "30")))
     cache_max_entries: int = field(default_factory=lambda: int(os.getenv("MCP_CACHE_MAX_ENTRIES", "1000")))
     # Per-tool, per-client limits, e.g. "search_products=60,get_product=120". Unlisted tools: no extra limit.
-    tool_rate_limits: dict[str, int] = field(default_factory=lambda: _pairs("MCP_TOOL_RATE_LIMITS", "search_products=60,get_product=120,find_products=60,get_find_result=120,cancel_find=30,describe_match=60,redis_set=20,redis_hset=20,redis_del=10"))
+    tool_rate_limits: dict[str, int] = field(default_factory=lambda: _pairs("MCP_TOOL_RATE_LIMITS", "search_products=60,get_product=120,find_products=60,get_find_result=120,get_job_result=120,cancel_find=30,describe_match=60,redis_set=20,redis_hset=20,redis_del=10"))
     # Same client + tool + arguments more than N times a minute = runaway agent loop.
     loop_max_repeats_per_min: int = field(default_factory=lambda: int(os.getenv("MCP_LOOP_MAX_REPEATS_PER_MIN", "10")))
     # Cap on downstream calls per UTC day (0 = no cap). Protects paid downstream APIs.
@@ -172,7 +183,29 @@ class Settings:
     voice_result_ttl_s: float = field(default_factory=lambda: float(os.getenv("MCP_VOICE_RESULT_TTL_S", "300")))
     voice_job_timeout_s: float = field(default_factory=lambda: float(os.getenv("MCP_VOICE_JOB_TIMEOUT_S", "30")))
     voice_max_jobs: int = field(default_factory=lambda: int(os.getenv("MCP_VOICE_MAX_JOBS", "100")))
+    # Deadline per deferrable tool (decision 0014): past it the tool returns a job_id instead of
+    # blocking. Tools not listed use MCP_VOICE_DEADLINE_S. e.g. "find_products=1.5,lookup_order=3".
+    tool_deadlines: dict[str, float] = field(default_factory=lambda: _float_pairs("MCP_TOOL_DEADLINES", ""))
+    # Optional HTTP catalog instead of the sample data (decision 0014). Empty = sample data.
+    catalog_api_url: str = field(default_factory=lambda: os.getenv("MCP_CATALOG_API_URL", "").rstrip("/"))
+    catalog_api_token_url: str = field(default_factory=lambda: os.getenv("MCP_CATALOG_API_TOKEN_URL", ""))
+    catalog_api_client_id: str = field(default_factory=lambda: os.getenv("MCP_CATALOG_API_CLIENT_ID", ""))
+    catalog_api_client_secret: str = field(default_factory=lambda: os.getenv("MCP_CATALOG_API_CLIENT_SECRET", ""),
+                                           repr=False)
     log_level: str = field(default_factory=lambda: os.getenv("MCP_LOG_LEVEL", "INFO"))
+
+    def _check_catalog_api(self) -> None:
+        if not self.catalog_api_url:
+            return
+        local = (urlsplit(self.catalog_api_url).hostname or "") in ("localhost", "127.0.0.1")
+        for name, url in (("MCP_CATALOG_API_URL", self.catalog_api_url),
+                          ("MCP_CATALOG_API_TOKEN_URL", self.catalog_api_token_url)):
+            if url and urlsplit(url).scheme != "https" and not local:
+                raise ValueError(f"{name} must be https (credentials and catalog data travel over it)")
+        oauth = (self.catalog_api_token_url, self.catalog_api_client_id, self.catalog_api_client_secret)
+        if any(oauth) and not all(oauth):
+            raise ValueError("Set all of MCP_CATALOG_API_TOKEN_URL, MCP_CATALOG_API_CLIENT_ID and "
+                             "MCP_CATALOG_API_CLIENT_SECRET, or none of them")
 
     def __post_init__(self) -> None:
         for name, value in (("MCP_VOICE_DEADLINE_S", self.voice_deadline_s),
@@ -181,6 +214,10 @@ class Settings:
                             ("MCP_VOICE_MAX_JOBS", self.voice_max_jobs)):
             if value <= 0:
                 raise ValueError(f"{name} must be greater than 0; got {value}")
+        for tool, seconds in self.tool_deadlines.items():
+            if seconds <= 0:
+                raise ValueError(f"MCP_TOOL_DEADLINES: {tool} must be greater than 0 seconds; got {seconds}")
+        self._check_catalog_api()
         if not _SEMVER.match(self.service_version):
             raise ValueError(f"MCP_SERVICE_VERSION must be a semantic version like 1.2.3; got {self.service_version!r}")
         # The model must never see the rate-limit store (decision 0007).

@@ -4,6 +4,12 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-11-29
+Slow and third-party downstreams, generalized ([voice spec](docs/specs/voice-ready-server.md) 0.10.0, [decision 0014](docs/decisions/0014-downstream-http-and-deferred-tools.md)). Additive: new tool `get_job_result`; `cancel_find` stops any job; new optional settings. Outstanding release checks: paid catalog eval rerun, load test, rolling deploy with jobs in flight.
+
+### Added
+- **Slow and third-party downstreams** ([decision 0014](docs/decisions/0014-downstream-http-and-deferred-tools.md), [guide](docs/slow-downstreams.md)): `DownstreamHttpClient`, one client for any JSON API. It handles timeouts, retries on timeouts, 429 and 5xx (idempotent requests only), a circuit breaker, OAuth2 client-credentials tokens and an optional daily quota. Errors are mapped to `DownstreamUnavailable`, `DownstreamRejected` and `DownstreamQuotaExceeded`. New metrics `mcp_downstream_http_total`, `mcp_downstream_http_seconds` and `mcp_background_jobs_total`. `HttpProductRepository` example adapter, enabled with `MCP_CATALOG_API_URL` (+ optional `MCP_CATALOG_API_TOKEN_URL`, `_CLIENT_ID`, `_CLIENT_SECRET`). Any tool can now be deferred: `DeferredJobs` + `MCP_TOOL_DEADLINES` return a `job_id` past the tool's deadline. New tool `get_job_result` reads any job; `cancel_find` now stops any job. `httpx2` declared as a direct dependency (pins unchanged). Threat T22. Tool descriptions changed: rerun the paid catalog evals before release
+
 ## [0.9.0] - 2026-11-29
 Voice follow-ups ([voice spec](docs/specs/voice-ready-server.md) 0.9.0: R5, R6, R10). Additive: new tools `get_find_result`, `cancel_find`, `describe_match`; `find_products` gains optional `job_id` and `result_id`. Outstanding release checks: paid catalog eval rerun, load test, rolling deploy with jobs in flight.
 

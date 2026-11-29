@@ -68,7 +68,8 @@ def test_tools_list_contract(app):
     """Snapshot of the public tool surface: changes here are API changes."""
     tools = result(asyncio.run(_post(app, rpc("tools/list"))))["tools"]
     assert sorted(t["name"] for t in tools) == ["cancel_find", "describe_match", "find_products",
-                                                "get_find_result", "get_product", "search_products"]
+                                                "get_find_result", "get_job_result", "get_product",
+                                                "search_products"]
     for t in tools:
         # cancel_find only stops the caller's own background search (decision 0013); no catalog writes.
         assert t["annotations"]["readOnlyHint"] is (t["name"] != "cancel_find")

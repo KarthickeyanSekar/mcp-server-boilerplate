@@ -16,7 +16,7 @@ Tool names, input schemas and output shapes are a **public API** for agents.
 Before 1.0.0, minor versions may contain breaking changes, but they must be listed under **Breaking** in the changelog.
 
 ## Version at runtime
-The running service reports its version in the MCP `serverInfo` and on `GET /healthz` (`{"status": "ok", "version": "0.9.0", "build": "<sha>"}`).
+The running service reports its version in the MCP `serverInfo` and on `GET /healthz` (`{"status": "ok", "version": "0.10.0", "build": "<sha>"}`).
 
 | Setting | Default | Use |
 |---|---|---|
