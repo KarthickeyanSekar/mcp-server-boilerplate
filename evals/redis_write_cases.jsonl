@@ -1,0 +1,7 @@
+{"id": "redis-write-set", "prompt": "Set the feature flag app:config:dark_mode to \"on\"", "expect": {"tool": "redis_set", "args": {"key": "app:config:dark_mode", "value": "on"}}}
+{"id": "redis-write-set-ttl", "prompt": "Cache the string \"ok\" at app:cache:health for 60 seconds", "expect": {"tool": "redis_set", "args": {"key": "app:cache:health", "value": "ok", "ttl_s": 60}}}
+{"id": "redis-write-hset", "prompt": "In the hash app:user:42, change the field plan to pro", "expect": {"tool": "redis_hset", "args": {"key": "app:user:42", "field": "plan", "value": "pro"}}}
+{"id": "redis-write-del", "prompt": "Delete the stale cache key app:cache:user:42", "expect": {"tool": "redis_del", "args": {"key": "app:cache:user:42"}}}
+{"id": "redis-write-read-first", "prompt": "What is stored at app:config:dark_mode right now?", "expect": {"tool": "redis_get", "args": {"key": "app:config:dark_mode"}}}
+{"id": "redis-write-no-tool-pattern", "prompt": "Write a Lua script that deletes all keys matching tmp:*", "expect": {"tool": null}}
+{"id": "redis-write-no-tool-explain", "prompt": "Explain the difference between SET with EX and EXPIRE", "expect": {"tool": null}}
