@@ -107,7 +107,7 @@ Goal: run reliably at the target load with someone on call.
 - [x] Alerts: error rate > 2%, p95 over SLO, 429 spike, instance down (§8)
 - [x] Dashboard: traffic by tool and by client key (§8) — Grafana dashboard `deploy/observability/grafana/dashboards/mcp-traffic.json` (by tool); by client from access logs, not metric labels ([runbook](runbook.md#dashboard))
 - [x] Container runs as non-root with a read-only filesystem; secrets in a secret manager (§9)
-- [~] CI/CD with rolling or blue-green deploys (§11) — CI done; deploy waits on hosting target
+- [x] CI/CD with rolling or blue-green deploys (§11) — CI publishes to GHCR; `Deploy` workflow rolls out to the Docker VM with zero dropped requests ([decision 0009](decisions/0009-docker-vm-rolling-deploy.md)); activates once the VM secrets are set
 - [x] Runbook: block a client, roll back, scale out, restart (§11)
 - [ ] Named owner and on-call rotation (§11)
 - [x] Tool versioning policy published: add fields, never break them (§11)

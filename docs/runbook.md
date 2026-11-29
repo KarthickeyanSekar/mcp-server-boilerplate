@@ -94,7 +94,9 @@ In production, run the same grouping in your log store. Behind nginx or a load b
 
 ## Common procedures
 
-**Roll back:** redeploy the previous image tag (on the VM: `deploy/vm/deploy.sh <previous-tag>`, [decision 0009](decisions/0009-docker-vm-rolling-deploy.md)). Tool schemas are backward compatible within a minor version (see [versioning.md](versioning.md)), so rolling back one minor version is safe.
+**Deploy:** automatic after a green `main` build (CI publishes `ghcr.io/<owner>/mcp-server:<short-sha>`, then the **Deploy** workflow runs `deploy/vm/deploy.sh` on the VM). Manual: **Actions → Deploy → Run workflow** with a tag. First-time VM setup: install Docker, create `/opt/mcp-server/deploy/.env` (`MCP_ALLOWED_HOSTS`, `MCP_ALLOWED_ORIGINS`, …), then add the `production` environment secrets `VM_HOST`, `VM_USER`, `VM_SSH_KEY`, `VM_KNOWN_HOSTS` (`ssh-keyscan <host>`), optional `VM_DIR`.
+
+**Roll back:** redeploy the previous image tag (**Actions → Deploy** with that tag, or on the VM: `deploy/vm/deploy.sh <previous-tag>`, [decision 0009](decisions/0009-docker-vm-rolling-deploy.md)). Tool schemas are backward compatible within a minor version (see [versioning.md](versioning.md)), so rolling back one minor version is safe.
 
 **Restart:** rolling restart. Uvicorn drains in-flight requests for up to 20 s on SIGTERM.
 

@@ -6,6 +6,12 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 Remaining: Phase 2 deploy pipeline (needs a hosting target), owner and on-call, 2 weeks of SLOs in production. Phase 3 first paid eval runs (catalog and Redis suites).
 
 ### Added
+- CI/CD: CI publishes every green `main` build to GHCR (`ghcr.io/<owner>/mcp-server:<short-sha>`, `:main`); new `Deploy` workflow rolls it out to the Docker VM over SSH (pinned host key, short-lived pull token, `production` environment). Manual runs deploy or roll back to any tag
+
+### Fixed
+- Rolling deploys no longer drop requests: nginx retries a failed or cut-off request on another replica (`non_idempotent`, safe while all tools are read-only; 4 tries; `max_fails=0`), and old replicas are stopped in place instead of being disconnected from the network, which hung their in-flight requests
+
+### Added
 - Zero-downtime rolling deploy on a single Docker VM: `deploy/vm/deploy.sh <tag>` and `deploy/vm/docker-compose.vm.yml` ([decision 0009](docs/decisions/0009-docker-vm-rolling-deploy.md)). Images from GHCR, automatic rollback if new replicas fail health checks; nginx re-resolves replicas through Docker DNS
 - Rate-limit Redis monitoring: a `redis-exporter` in each server stack, `redis` scrape jobs in the shared Prometheus (`targets/redis/*.yml`), `MCPRateLimitRedisDown` and `MCPRedisExporterDown` alerts, and Redis up and memory panels on the dashboard ([runbook](docs/runbook.md#rate-limit-redis-down))
 - Software design document (`docs/software-design-document.md`) and an OWASP pytm model (`docs/threat-modeling/tm.py`) for threat-modeling reviews and tools. `find_products` added to the tool catalog; threats T15 (voice input), T16 (unencrypted internal traffic) and T17 (anonymous Grafana) added to the threat model

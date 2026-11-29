@@ -36,7 +36,7 @@ Put new code in the innermost layer that can hold it. Don't loosen `FORBIDDEN` i
 - **Tests**: add or update tests with every behaviour change, in the `tests/test_<layer or feature>.py` file that matches. Use `fakeredis` for Redis, never a real server or network. Tests must run offline and quickly.
 
 ## Rules
-- **No write tools.** Everything is read-only until authentication exists (roadmap Phase 4). Redis tools stay read-only and confined to the key prefix.
+- **No write tools.** Everything is read-only until authentication exists (roadmap Phase 4). Redis tools stay read-only and confined to the key prefix. Adding one also means removing `non_idempotent` from `proxy_next_upstream` in `deploy/nginx.conf` (or adding idempotency keys): nginx retries POSTs on another replica today.
 - **New tool** needs: a row in [docs/tool-catalog.md](docs/tool-catalog.md), a contract test, eval cases (including a "no tool should be called" case) and a per-tool rate limit.
 - **Breaking changes**: removing, renaming or narrowing a tool name, argument or output field is a major version bump with a **Breaking** changelog section ([docs/versioning.md](docs/versioning.md)).
 - **Tool descriptions and prompt wording** change model behaviour: flag that the paid evals should be rerun before release.
