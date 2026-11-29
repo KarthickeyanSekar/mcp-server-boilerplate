@@ -8,6 +8,7 @@ from mcp.server.transport_security import TransportSecuritySettings
 from . import __version__
 from .application.authorization import AuthorizationPolicy
 from .application.keyspace_service import KeyspaceService
+from .application.keyspace_writes import KeyspaceWriteService
 from .application.product_service import ProductService
 from .application.voice_search import VoiceSearchService
 from .config import Settings
@@ -21,7 +22,7 @@ from .infrastructure.product_repository import (
     InMemoryProductRepository,
     ResilientProductRepository,
 )
-from .infrastructure.redis_keyspace import RedisKeyspaceReader
+from .infrastructure.redis_keyspace import RedisKeyspaceReader, RedisKeyspaceWriter
 from .infrastructure.repository_decorators import (
     BudgetedProductRepository,
     CachingProductRepository,
@@ -31,7 +32,7 @@ from .infrastructure.repository_decorators import (
 from .interface.http_middleware import GuardMiddleware
 from .interface.mcp_tools import register_ops_routes, register_tools
 from .interface.prompts_resources import register_catalog_extras, register_redis_extras
-from .interface.redis_tools import REDIS_TOOLS, register_redis_tools
+from .interface.redis_tools import REDIS_TOOLS, REDIS_WRITE_TOOLS, register_redis_tools, register_redis_write_tools
 from .interface.strict_server import StrictMCPServer
 
 VERSION = __version__
@@ -42,7 +43,7 @@ CACHE_HINTS = {method: CacheHint(ttl_ms=5 * 60 * 1000, scope="public") for metho
 
 
 def build_app(settings: Settings | None = None, repository: ProductRepository | None = None, limiters=None,
-              keyspace_reader=None, token_verifier=None):
+              keyspace_reader=None, token_verifier=None, keyspace_writer=None):
     settings = settings or Settings()
     repo: ProductRepository = ResilientProductRepository(
         repository or InMemoryProductRepository(), settings.downstream_timeout_s
@@ -69,10 +70,16 @@ def build_app(settings: Settings | None = None, repository: ProductRepository | 
     rt = settings.redis_tools
     if rt.enabled:
         reader = keyspace_reader or RedisKeyspaceReader.from_url(rt.url, settings.downstream_timeout_s)
+        tools = REDIS_TOOLS + (REDIS_WRITE_TOOLS if not rt.read_only else [])
         keyspace = KeyspaceService(reader, mode=rt.mode, key_prefix=rt.key_prefix, max_results=rt.max_results,
-                                   max_value_chars=settings.max_output_chars, tools=REDIS_TOOLS)
+                                   max_value_chars=settings.max_output_chars, tools=tools)
         register_redis_tools(mcp, keyspace)
         register_redis_extras(mcp, keyspace)
+        if not rt.read_only:
+            writer = keyspace_writer or RedisKeyspaceWriter(reader.client)
+            register_redis_write_tools(mcp, KeyspaceWriteService(
+                reader, writer, key_prefix=rt.key_prefix, allowed_patterns=rt.write_patterns,
+                max_value_bytes=rt.max_write_bytes, secret=rt.confirm_secret.encode()))
     register_ops_routes(mcp, service, settings.service_version, settings.build_id)
 
     app = mcp.streamable_http_app(
@@ -87,7 +94,8 @@ def build_app(settings: Settings | None = None, repository: ProductRepository | 
         ),
     )
     auth = settings.auth
-    policy = AuthorizationPolicy(auth.mode, frozenset(auth.anonymous_scopes))
+    write_tools = frozenset(REDIS_WRITE_TOOLS) if rt.enabled and not rt.read_only else frozenset()
+    policy = AuthorizationPolicy(auth.mode, frozenset(auth.anonymous_scopes), write_tools)
     verifier, metadata = None, None
     if auth.enabled:
         verifier = token_verifier or JwksTokenVerifier(auth.issuer, auth.resource_url, auth.jwks_url, auth.algorithms)

@@ -36,3 +36,11 @@ def test_redis_suite_matches_tool_schemas_and_covers_every_redis_tool():
     assert run_evals.validate_cases(cases, tools) == []
     expected = {c["expect"]["tool"] for c in cases}
     assert {t["name"] for t in tools if t["name"].startswith("redis_")} <= expected and None in expected
+
+
+def test_redis_write_suite_matches_schemas_and_covers_every_write_tool():
+    tools = asyncio.run(run_evals._list_tools("redis-writes"))
+    cases = run_evals.load_cases("redis-writes")
+    assert run_evals.validate_cases(cases, tools) == []
+    expected = {c["expect"]["tool"] for c in cases}
+    assert {"redis_set", "redis_hset", "redis_del"} <= expected and None in expected

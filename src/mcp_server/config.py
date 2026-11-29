@@ -12,8 +12,8 @@ from . import __version__
 _SEMVER = re.compile(r"^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$")
 
 REDIS_TOOLS_MODES = ("readonly", "readwrite")
-# Decision 0007: readwrite waits for Phase 4 (auth). Flip this when auth ships.
-REDIS_TOOLS_WRITES_ALLOWED = False
+# Decision 0012: readwrite is available now that auth exists, and only with auth on.
+REDIS_TOOLS_WRITES_ALLOWED = True
 
 
 def _list(name: str, default: str) -> list[str]:
@@ -49,6 +49,11 @@ class RedisToolsSettings:
     mode: str = field(default_factory=lambda: os.getenv("MCP_REDIS_TOOLS_MODE", "readonly").strip().lower())
     key_prefix: str = field(default_factory=lambda: os.getenv("MCP_REDIS_TOOLS_KEY_PREFIX", ""))
     max_results: int = field(default_factory=lambda: int(os.getenv("MCP_REDIS_TOOLS_MAX_RESULTS", "100")))
+    # readwrite only (decision 0012): glob allow-list of writable keys, each under the prefix.
+    write_patterns: list[str] = field(default_factory=lambda: _list("MCP_REDIS_TOOLS_WRITE_PATTERNS", ""))
+    max_write_bytes: int = field(default_factory=lambda: int(os.getenv("MCP_REDIS_TOOLS_MAX_WRITE_BYTES", "65536")))
+    # Signs write confirmations; the same value on every instance (a preview on one, apply on another).
+    confirm_secret: str = field(default_factory=lambda: os.getenv("MCP_REDIS_TOOLS_CONFIRM_SECRET", ""), repr=False)
 
     def __post_init__(self) -> None:
         if urlsplit(self.url).scheme not in ("redis", "rediss"):
@@ -61,6 +66,18 @@ class RedisToolsSettings:
             raise ValueError("MCP_REDIS_TOOLS_KEY_PREFIX must not contain glob characters (* ? [ ] \\)")
         if self.max_results < 1:
             raise ValueError("MCP_REDIS_TOOLS_MAX_RESULTS must be at least 1")
+        if self.enabled and self.mode == "readwrite":
+            if not self.write_patterns:
+                raise ValueError("MCP_REDIS_TOOLS_MODE=readwrite needs MCP_REDIS_TOOLS_WRITE_PATTERNS "
+                                 "(glob allow-list of writable keys, e.g. 'app:cache:*')")
+            outside = [p for p in self.write_patterns if not p.startswith(self.key_prefix)]
+            if outside:
+                raise ValueError(f"MCP_REDIS_TOOLS_WRITE_PATTERNS must start with the key prefix; got {outside}")
+            if len(self.confirm_secret.encode()) < 32:
+                raise ValueError("MCP_REDIS_TOOLS_MODE=readwrite needs MCP_REDIS_TOOLS_CONFIRM_SECRET "
+                                 "(at least 32 random characters, the same on every instance)")
+            if not 1 <= self.max_write_bytes <= 1048576:
+                raise ValueError("MCP_REDIS_TOOLS_MAX_WRITE_BYTES must be between 1 and 1048576")
 
     @property
     def read_only(self) -> bool:
@@ -141,7 +158,7 @@ class Settings:
     cache_ttl_s: float = field(default_factory=lambda: float(os.getenv("MCP_CACHE_TTL_S", "30")))
     cache_max_entries: int = field(default_factory=lambda: int(os.getenv("MCP_CACHE_MAX_ENTRIES", "1000")))
     # Per-tool, per-client limits, e.g. "search_products=60,get_product=120". Unlisted tools: no extra limit.
-    tool_rate_limits: dict[str, int] = field(default_factory=lambda: _pairs("MCP_TOOL_RATE_LIMITS", "search_products=60,get_product=120,find_products=60"))
+    tool_rate_limits: dict[str, int] = field(default_factory=lambda: _pairs("MCP_TOOL_RATE_LIMITS", "search_products=60,get_product=120,find_products=60,redis_set=20,redis_hset=20,redis_del=10"))
     # Same client + tool + arguments more than N times a minute = runaway agent loop.
     loop_max_repeats_per_min: int = field(default_factory=lambda: int(os.getenv("MCP_LOOP_MAX_REPEATS_PER_MIN", "10")))
     # Cap on downstream calls per UTC day (0 = no cap). Protects paid downstream APIs.
@@ -159,3 +176,7 @@ class Settings:
                 "MCP_REDIS_TOOLS_URL points at the same Redis database as MCP_REDIS_URL (the rate-limit store). "
                 "Use a different Redis or database number."
             )
+        # Writes need an identity: anonymous callers never get redis:write (decision 0012).
+        if self.redis_tools.enabled and self.redis_tools.mode == "readwrite" and not self.auth.enabled:
+            raise ValueError("MCP_REDIS_TOOLS_MODE=readwrite needs authentication: set MCP_AUTH_MODE to "
+                             "optional or required (decision 0012)")

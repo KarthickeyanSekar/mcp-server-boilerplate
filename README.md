@@ -157,6 +157,9 @@ All settings come from environment variables, read in [config.py](src/mcp_server
 | **Network** | | |
 | `MCP_HOST` | `127.0.0.1` | Bind address. Use `0.0.0.0` only inside a private network or container. |
 | `MCP_PORT` | `8000` | Port |
+| `MCP_REDIS_TOOLS_WRITE_PATTERNS` | empty | readwrite only: glob allow-list of writable keys, each under the prefix (required). [Decision 0012](docs/decisions/0012-guarded-redis-writes.md) |
+| `MCP_REDIS_TOOLS_MAX_WRITE_BYTES` | `65536` | readwrite only: largest value a write tool may store |
+| `MCP_REDIS_TOOLS_CONFIRM_SECRET` | empty | readwrite only: ≥ 32 random characters signing write confirmations; same on every instance. Keep it in a secret store. |
 | `MCP_AUTH_MODE` | `off` | `off`, `optional` (verify tokens when sent, anonymous keeps `MCP_AUTH_ANONYMOUS_SCOPES`) or `required`. [Decision 0011](docs/decisions/0011-oauth-resource-server.md) |
 | `MCP_AUTH_ISSUER` | empty | Authorization server issuer (exact `iss`). Required unless mode is `off`. |
 | `MCP_AUTH_JWKS_URL` | empty | Issuer's JWKS URL (https). Required unless mode is `off`. |

@@ -20,6 +20,8 @@ log = logging.getLogger("mcp_server.access")
 audit_log = logging.getLogger("mcp_server.audit")
 # Requests recorded in the audit log: anything that reads data or runs a tool.
 AUDITED_METHODS = {"tools/call", "resources/read", "prompts/get"}
+# Verified caller identity for handlers running in SDK tasks (decision 0012). Internal only.
+SUBJECT_HEADER = b"x-mcp-auth-subject"
 
 PASSTHROUGH_PATHS = {"/healthz", "/readyz", "/metrics"}
 
@@ -153,7 +155,9 @@ class GuardMiddleware:
         token = request_id_var.set(request_id)
         # Put the final ID on the request itself so handlers running in SDK tasks
         # (where this contextvar is not inherited) can read it from the headers.
-        scope["headers"] = [(k, v) for k, v in scope.get("headers", []) if k.lower() != b"x-request-id"]
+        # x-mcp-auth-subject is set below from the verified token only; never trust a client's copy.
+        scope["headers"] = [(k, v) for k, v in scope.get("headers", [])
+                            if k.lower() not in (b"x-request-id", SUBJECT_HEADER)]
         scope["headers"].append((b"x-request-id", request_id.encode()))
         key = client_key(scope, self.settings)
         principal: Principal = self.policy.anonymous()
@@ -282,6 +286,8 @@ class GuardMiddleware:
                         return {"type": "http.request", "body": body, "more_body": False}
                     return {"type": "http.disconnect"}
 
+            if principal.authenticated:
+                scope["headers"].append((SUBJECT_HEADER, principal.subject.encode()))
             scope.setdefault("state", {})["request_id"] = request_id
             if path in PASSTHROUGH_PATHS:
                 return await self.app(scope, receive, send_wrapper)

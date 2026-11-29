@@ -31,7 +31,6 @@ def test_env_overrides(monkeypatch):
 
 
 @pytest.mark.parametrize("name,value,message", [
-    ("MCP_REDIS_TOOLS_MODE", "readwrite", "Phase 4"),
     ("MCP_REDIS_TOOLS_MODE", "admin", "must be one of"),
     ("MCP_REDIS_TOOLS_URL", "http://localhost:6379", "redis://"),
     ("MCP_REDIS_TOOLS_MAX_RESULTS", "0", "at least 1"),
@@ -86,3 +85,42 @@ def test_healthz_reports_version(monkeypatch):
     monkeypatch.setenv("MCP_BUILD_ID", "deadbee")
     with TestClient(build_app(Settings())) as client:
         assert client.get("/healthz").json() == {"status": "ok", "version": "9.9.9", "build": "deadbee"}
+
+
+SECRET = "x" * 40
+
+
+def _readwrite(monkeypatch, **env):
+    monkeypatch.setenv("MCP_REDIS_TOOLS_ENABLED", "true")
+    monkeypatch.setenv("MCP_REDIS_TOOLS_MODE", "readwrite")
+    for k, v in {"MCP_REDIS_TOOLS_KEY_PREFIX": "app:", "MCP_REDIS_TOOLS_WRITE_PATTERNS": "app:cache:*",
+                 "MCP_REDIS_TOOLS_CONFIRM_SECRET": SECRET, **env}.items():
+        monkeypatch.setenv(k, v)
+
+
+@pytest.mark.parametrize("env,message", [
+    ({"MCP_REDIS_TOOLS_WRITE_PATTERNS": ""}, "WRITE_PATTERNS"),
+    ({"MCP_REDIS_TOOLS_WRITE_PATTERNS": "other:*"}, "key prefix"),
+    ({"MCP_REDIS_TOOLS_CONFIRM_SECRET": "short"}, "CONFIRM_SECRET"),
+    ({"MCP_REDIS_TOOLS_MAX_WRITE_BYTES": "0"}, "MAX_WRITE_BYTES"),
+])
+def test_readwrite_needs_its_safeguards(monkeypatch, env, message):
+    _readwrite(monkeypatch, **env)
+    with pytest.raises(ValueError, match=message):
+        RedisToolsSettings()
+
+
+def test_readwrite_needs_auth(monkeypatch):
+    _readwrite(monkeypatch)
+    with pytest.raises(ValueError, match="MCP_AUTH_MODE"):
+        Settings()
+
+
+def test_readwrite_with_auth_starts(monkeypatch):
+    _readwrite(monkeypatch)
+    for k, v in {"MCP_AUTH_MODE": "required", "MCP_AUTH_ISSUER": "https://login.example.com/",
+                 "MCP_AUTH_JWKS_URL": "https://login.example.com/jwks",
+                 "MCP_AUTH_RESOURCE_URL": "https://mcp.example.com/mcp"}.items():
+        monkeypatch.setenv(k, v)
+    cfg = Settings()
+    assert cfg.redis_tools.mode == "readwrite" and "x" * 40 not in repr(cfg)

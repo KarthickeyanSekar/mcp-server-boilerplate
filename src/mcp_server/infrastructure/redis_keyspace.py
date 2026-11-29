@@ -1,7 +1,8 @@
 """Redis implementation of the KeyspaceReader port (decision 0007).
 
-Only read commands are issued here. Connection and timeout failures become
-DownstreamUnavailable, so the tool layer can tell the model to retry.
+The reader issues only read commands; RedisKeyspaceWriter (decision 0012) issues only SET, HSET,
+HGET and DEL on one key. Connection and timeout failures become DownstreamUnavailable, so the tool
+layer can tell the model to retry.
 """
 
 from __future__ import annotations
@@ -36,6 +37,11 @@ def _redis_call(op: str):
 class RedisKeyspaceReader:
     def __init__(self, client):
         self._c = client
+
+    @property
+    def client(self):
+        """The connection pool, shared with RedisKeyspaceWriter."""
+        return self._c
 
     @classmethod
     def from_url(cls, url: str, timeout_s: float) -> RedisKeyspaceReader:
@@ -94,3 +100,26 @@ class RedisKeyspaceReader:
             return str(info.get("redis_version")) if info else None
         except (RedisConnectionError, RedisTimeoutError, ResponseError, OSError):
             return None
+
+
+class RedisKeyspaceWriter:
+    """Single-key writes for KeyspaceWriteService. Shares the reader's connection pool."""
+
+    def __init__(self, client):
+        self._c = client
+
+    @_redis_call("set")
+    async def set(self, key: str, value: bytes, ttl_s: int | None) -> None:
+        await self._c.set(key, value, ex=ttl_s)
+
+    @_redis_call("hset")
+    async def hset(self, key: str, field: str, value: bytes) -> None:
+        await self._c.hset(key, field, value)
+
+    @_redis_call("hget")
+    async def hget(self, key: str, field: str) -> bytes | None:
+        return await self._c.hget(key, field)
+
+    @_redis_call("del")
+    async def delete(self, key: str) -> int:
+        return int(await self._c.delete(key))

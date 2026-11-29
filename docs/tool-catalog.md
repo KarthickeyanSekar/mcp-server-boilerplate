@@ -22,6 +22,11 @@ All read-only. Every `key` and `pattern` must start with `MCP_REDIS_TOOLS_KEY_PR
 | `redis_hgetall` | Hash fields (via `HSCAN`) | `key` | `fields`, `total_fields`, `truncated` |
 | `redis_lrange` | Range of list items | `key`, `start` (≥ 0), `count` (1–1000) | `items`, `start`, `length`, `truncated` |
 | `redis_xrange` | Stream entries in ID order | `key`, `start` (`-`, ID or `next_start`), `end` (`+` or ID), `count` (1–1000) | `entries`, `length`, `next_start` |
+| `redis_set` ✎ | Set a string key, optional TTL. Two-step | `key`, `value`, `ttl_s` (1–2592000, optional), `confirmation` | `applied`, `before`, `after`, `confirmation`, `expires_in_s`, `note` |
+| `redis_hset` ✎ | Set one hash field. Two-step | `key`, `field`, `value`, `confirmation` | same as `redis_set` |
+| `redis_del` ✎ | Delete one key. Two-step | `key`, `confirmation` | same as `redis_set` |
+
+✎ Write tools: only with `MCP_REDIS_TOOLS_MODE=readwrite` and auth, need scope `redis:write`, keys must match `MCP_REDIS_TOOLS_WRITE_PATTERNS`. The first call is a dry run that returns a confirmation; the second, with the same arguments and that confirmation, applies it ([decision 0012](decisions/0012-guarded-redis-writes.md)). Limits: 20/min (`redis_set`, `redis_hset`), 10/min (`redis_del`).
 
 Errors tell the model what to do next: a missing key points to `redis_scan_keys`, a wrong type names the right tool, a key outside the prefix names the prefix, and an unreachable Redis says to retry.
 
