@@ -5,7 +5,7 @@
 | Field | Value |
 |---|---|
 | **System** | Product Catalog MCP Server (`mcp-server`) |
-| **Software version** | 0.6.0 (unreleased changes: voice tool, traffic dashboard, VM rolling deploy) |
+| **Software version** | 0.11.0 |
 | **MCP specification** | 2026-07-28, dual-era (also serves 2025-11-25 and 2025-06-18 clients) |
 | **Document status** | Living document. Update in the same pull request as any change to exposure, tools, data stores, external calls or authentication. |
 | **Owner** | See [CODEOWNERS](../.github/CODEOWNERS). Service owner and on-call: to assign ([runbook](runbook.md)). |
@@ -20,6 +20,7 @@
 | 2026-11-29 | 1.0 | First version: components, boundaries, data flows, controls, risks |
 | 2026-11-29 | 1.1 | Full SDD: requirements, detailed design, interfaces, configuration, error handling, quality attributes, observability, deployment, testing, operations, decisions, roadmap, glossary |
 | 2026-11-29 | 1.2 | Phase 4: OAuth 2.1 resource server (ADR 0011), guarded Redis writes (ADR 0012), audit log, CI/CD deploy; threats T18 to T20 |
+| 2026-11-29 | 1.3 | Voice follow-ups (ADR 0013), downstream HTTP client and deferred tools (ADR 0014), tool schema snapshot (ADR 0015); component C18, boundary TB9, data flows DF18 to DF20, threats T21 and T22 |
 
 ### Contents
 
@@ -102,6 +103,7 @@ flowchart LR
   U[User] --> A[AI agent / MCP client]
   A -- "MCP over HTTP (POST /mcp)" --> S[Product Catalog MCP Server]
   S --> CAT[(Catalog data)]
+  S -. opt-in .-> API[Third-party APIs]
   S -. opt-in .-> R[(Developer Redis)]
   S --> OBS[Metrics, logs, traces]
 ```
@@ -112,6 +114,9 @@ flowchart LR
 |---|---|---|
 | Search and fetch catalog products | `search_products`, `get_product` | On |
 | Voice-first finding | `find_products`: spoken input, `speak` sentence, ≤ 3 items | On (`MCP_VOICE_TOOLS_ENABLED`) |
+| Voice follow-ups | Slow searches become background jobs (`job_id` → `get_find_result`, `cancel_find`); answers carry a `result_id` for `describe_match` | On with voice tools; state in `MCP_REDIS_URL` when set |
+| Deferred tool calls | Any tool past its deadline (`MCP_TOOL_DEADLINES`) returns a `job_id`; `get_job_result` reads it | On with voice tools; opt-in per tool |
+| Third-party APIs | `DownstreamHttpClient`: timeouts, retries, circuit breaker, OAuth client credentials, daily quota; `HttpProductRepository` example | Off (`MCP_CATALOG_API_URL`) |
 | Redis debugging | 7 read-only `redis_*` tools, a resource template and a prompt | Off (`MCP_REDIS_TOOLS_ENABLED`) |
 | Redis writes | `redis_set`, `redis_hset`, `redis_del`: one key, allow-listed, dry run then signed confirmation | Off (`MCP_REDIS_TOOLS_MODE=readwrite`, needs auth) |
 | Authentication | OAuth 2.1 resource server: JWT validation, scopes per request, per-user rate limits, RFC 9728 discovery | Off (`MCP_AUTH_MODE`; staged `off` → `optional` → `required`) |
@@ -279,15 +284,20 @@ sequenceDiagram
 |---|---|---|
 | `domain/models.py` | Catalog entities and queries | `Product(sku, name, category, price, in_stock)`, `ProductQuery`, `Page` |
 | `domain/keyspace.py` | Redis result types | `KeyInfo`, `HashValue`, list and stream results |
-| `domain/errors.py` | Domain errors | `ProductNotFound`, `DownstreamUnavailable`, `QuotaExceeded`, `KeyNotFound`, `WrongKeyType`, `KeyOutsidePrefix`, `WriteNotAllowed`, `ConfirmationInvalid` |
-| `domain/ports.py` | Protocols | `ProductRepository`, `RateLimiter`, `KeyspaceReader`, `KeyspaceWriter` |
+| `domain/errors.py` | Domain errors | `ProductNotFound`, `DownstreamUnavailable`, `QuotaExceeded`, `KeyNotFound`, `WrongKeyType`, `KeyOutsidePrefix`, `WriteNotAllowed`, `ConfirmationInvalid`, `VoiceJobNotFound`, `VoiceResultNotFound`, `ChoiceOutOfRange`, `DownstreamRejected`, `DownstreamQuotaExceeded` |
+| `domain/ports.py` | Protocols | `ProductRepository`, `RateLimiter`, `KeyspaceReader`, `KeyspaceWriter`, `ShortLivedStore` |
 | `domain/auth.py` | Identity | `Principal(subject, scopes, client_id)`, scope constants, `InvalidToken`, `TokenVerifier` port |
 | `application/product_service.py` | Search and get rules | Pagination, not-found rules, readiness check |
 | `application/voice_search.py` | Voice finding | Spoken numbers to digits, price cues ("under", "up to"), stock cues, stop words, fuzzy match (threshold 0.8), max 3 spoken items, spoken prices |
+| `application/background_jobs.py` | Background jobs (ADR 0013) | Run work against a deadline or hand back a `job_id` (96 random bits); status pending/done/failed/cancelled; bound to owner and kind; at most `MCP_VOICE_MAX_JOBS` per instance; cancel across instances by flag |
+| `application/voice_sessions.py` | Voice follow-ups | `find_products` on the job runner; result handles (SKUs only, TTL `MCP_VOICE_RESULT_TTL_S`); `describe_match` reads details fresh |
 | `application/keyspace_service.py` | Redis rules | Prefix enforcement, type checks, result caps, decoding, binary detection |
 | `application/keyspace_writes.py` | Guarded writes | Prefix + allow-list check; value cap; TTL 1 s to 30 days; no type replacement; dry run returns before/after and an HMAC-SHA256 confirmation over operation, key, arguments, caller and previewed-value fingerprint, valid 300 s; apply only if the value still matches; repeat returns "Already applied." |
 | `application/authorization.py` | Policy | Scope per method and target; `off`/`optional`/`required`; anonymous never holds `redis:write` |
 | `infrastructure/product_repository.py` | Data source | `InMemoryProductRepository` (sample catalog) |
+| `infrastructure/http_downstream.py` | Third-party HTTP (ADR 0014) | `DownstreamHttpClient`: per-call timeout; retries on timeouts, 429, 5xx for idempotent requests; circuit breaker; OAuth2 client-credentials token cached and refreshed early, one retry on 401; optional `DailyQuota`; 404 → `None`, other 4xx → `DownstreamRejected`, 401/403 after refresh → `DownstreamUnavailable`; bodies, tokens, secrets never logged |
+| `infrastructure/http_product_repository.py` | HTTP catalog | `ProductRepository` over `GET /products`, `/products/{sku}`, `/health`; ≤ 200 items; bad shapes → `DownstreamUnavailable` |
+| `infrastructure/voice_store.py` | Voice state | `RedisShortLivedStore` (`mcp:voice:*`, JSON with TTL, on `MCP_REDIS_URL`) or `InMemoryShortLivedStore` (bounded, single instance) |
 | `infrastructure/repository_decorators.py` | Cross-cutting repository behaviour | TTL + LRU cache (30 s, 1,000 entries, caches not-found), daily quota per UTC day, resilience wrapper |
 | `infrastructure/resilience.py` | Fault tolerance | Timeout 10 s; 3 attempts, jittered backoff 0.1 s to 1 s; circuit breaker opens after 5 consecutive failures, half-open after 30 s |
 | `infrastructure/ratelimit.py` | Rate limiting | Token buckets in Redis (shared) or in process; falls back to per-instance limits if Redis fails |
@@ -297,6 +307,7 @@ sequenceDiagram
 | `infrastructure/logging_setup.py` | JSON logs | Redaction of sensitive keys, 200-char truncation, request ID on every record |
 | `infrastructure/request_context.py` | Correlation | Request ID context variable; accepted IDs match `^[A-Za-z0-9._:-]{8,128}$` |
 | `interface/mcp_tools.py` | Catalog and voice tools, health and metrics routes | Pydantic input and output models, output cap, error mapping |
+| `interface/job_tools.py` | Deferred tool calls | `DeferredJobs` (per-tool deadlines, decoders), `get_job_result`, `cancel_find`; owner = verified `sub` or shared `anonymous` |
 | `interface/redis_tools.py` | Redis tools | Registered only when enabled; write tools only in `readwrite`; caller `sub` read from the internal header; `redis_write` audit line per applied write (no values) |
 | `interface/prompts_resources.py` | Prompts and resources | ADR 0008 |
 | `interface/strict_server.py` | Strict argument handling | `additionalProperties: false` behaviour |
@@ -308,6 +319,7 @@ sequenceDiagram
 | Change | Where |
 |---|---|
 | Connect a real database or API | New `ProductRepository` in `infrastructure/`; pass it in `bootstrap.build_app` |
+| Slow or paid third-party API, or a tool that may be slow | [slow-downstreams.md](slow-downstreams.md): port, adapter on `DownstreamHttpClient`, `DeferredJobs` + `MCP_TOOL_DEADLINES` |
 | New business rule | `application/` |
 | New tool | Use case + adapter + [tool-catalog.md](tool-catalog.md) row + contract test + eval cases + per-tool limit |
 | New prompt or resource | `interface/prompts_resources.py` + tool catalog |
@@ -342,13 +354,17 @@ Every one of these also requires updating §6, §9 and [tm.py](threat-modeling/t
 | `tools/list`, `server/discover`, other listing | none (valid identity in `required` mode) |
 
 ### 6.2 MCP tools
-Read tools: annotations `readOnlyHint=true`, `destructiveHint=false`, `idempotentHint=true`. Write tools: `readOnlyHint=false`, `destructiveHint=true`, `idempotentHint=true`, `openWorldHint=false`. All tools: typed `outputSchema` with `structuredContent`; output capped at 20,000 characters; > 10 identical calls per client per minute rejected as a loop.
+Read tools: annotations `readOnlyHint=true`, `destructiveHint=false`, `idempotentHint=true`. `cancel_find`: `readOnlyHint=false`, `destructiveHint=false` (changes only the caller's own job). Write tools: `readOnlyHint=false`, `destructiveHint=true`, `idempotentHint=true`, `openWorldHint=false`. All tools: typed `outputSchema` with `structuredContent`; output capped at 20,000 characters; > 10 identical calls per client per minute rejected as a loop.
 
 | Tool | Inputs | Output | Per-client limit | Latency budget |
 |---|---|---|---|---|
 | `search_products` | `query` (1–100), `category` (enum, opt.), `in_stock_only` (bool), `page` (1–1000), `page_size` (1–50) | `items[]`, `page`, `total`, `has_more`, `truncated`, `note` | 60/min | p95 < 300 ms |
 | `get_product` | `sku` (`SKU-\d{4}`) | `sku`, `name`, `category`, `price`, `in_stock` | 120/min | p95 < 200 ms |
-| `find_products` | `utterance` (1–300), `max_price` (> 0, opt.), `in_stock_only` (opt.), `category` (opt.) | `speak`, `items[]` (≤ 3: `sku`, `name`, `price`, `price_spoken`, `in_stock`), `more_available`, `understood` | 60/min | p95 < 300 ms |
+| `find_products` | `utterance` (1–300), `max_price` (> 0, opt.), `in_stock_only` (opt.), `category` (opt.) | `speak`, `items[]` (≤ 3: `sku`, `name`, `price`, `price_spoken`, `in_stock`), `more_available`, `understood`, `needs_clarification`, `options[]`, `timed_out`, `job_id`, `result_id` | 60/min | p95 < 300 ms; deadline `MCP_VOICE_DEADLINE_S` (1.5 s) |
+| `get_find_result` | `job_id` (`job_` + 16) | Same as `find_products` | 120/min | p95 < 100 ms |
+| `describe_match` | `result_id` (`res_` + 16), `choice` (1–3) | `speak`, `item` | 60/min | p95 < 200 ms |
+| `get_job_result` | `job_id` | `status`, `tool`, `message`, `result` | 120/min | p95 < 100 ms |
+| `cancel_find` | `job_id` | `cancelled`, `speak` | 30/min | p95 < 100 ms |
 | `redis_info` | none | `mode`, `key_prefix`, `max_results`, `connected`, `server_version`, `tools` | shared limit | live |
 | `redis_scan_keys` | `pattern` (opt.), `cursor` (≥ 0) | `keys`, `next_cursor`, `truncated` | shared limit | live |
 | `redis_key_info` | `key` | `type`, `ttl_s`, `size` | shared limit | live |
@@ -389,11 +405,14 @@ Tool names, input schemas and output shapes are a public API ([versioning.md](ve
 
 | Entity | Fields | Store | Lifetime |
 |---|---|---|---|
-| Product | `sku` (`SKU-dddd`), `name`, `category` (enum), `price`, `in_stock` | C4 (in-memory sample) | Static in v1 |
+| Product | `sku` (`SKU-dddd`), `name`, `category` (enum), `price`, `in_stock` | C4 (in-memory sample) or C18 via `HttpProductRepository` | Static sample, or as the API serves it |
 | Cached result | Query key → result or not-found | In-process LRU, per instance | 30 s, max 1,000 entries |
 | Rate-limit bucket | Limiter + client key (+ tool) → tokens | C5 Redis, or in process | Rolling minute |
 | Loop fingerprint | Client + tool + argument hash → count | Per instance | Rolling minute |
 | Quota counter | Calls today | In process | Resets 00:00 UTC |
+| Voice job | `job_id` → owner, kind (tool), status, value (the tool's result) | C5 Redis (`mcp:voice:job:*`) or in process | `MCP_VOICE_RESULT_TTL_S` (300 s) |
+| Result handle | `result_id` → owner, up to 3 SKUs | C5 Redis (`mcp:voice:result:*`) or in process | `MCP_VOICE_RESULT_TTL_S` (300 s) |
+| Downstream access token | OAuth token for a third-party API | In process, per client | Until 60 s before `expires_in` |
 | Redis tools data | Whatever the developer's Redis holds | C6 (not owned by this system) | Not stored by the server; changed only by applied writes |
 | Principal | Token `sub`, scopes, OAuth client ID | Per request, in memory | Request |
 | JWKS signing keys | Issuer public keys | In process | 10 min cache |
@@ -414,7 +433,8 @@ Tool names, input schemas and output shapes are a public API ([versioning.md](ve
 | Token subject (`sub`) and OAuth client ID | Personal data when it identifies a person | Yes, audit log | No |
 | Access tokens | **Secret** | **Never** (header redacted) | Never echoed |
 | Redis write values | **May be sensitive** | **No** (key and operation only) | In the dry-run preview (≤ 500 chars) |
-| Secrets (Redis URLs with passwords, `MCP_REDIS_TOOLS_CONFIRM_SECRET`, API keys) | **Secret** | No | Never |
+| Voice job and result data (parsed search words, SKUs, spoken answer) | Internal | No | Only to the owning caller |
+| Secrets (Redis URLs with passwords, `MCP_REDIS_TOOLS_CONFIRM_SECRET`, `MCP_CATALOG_API_CLIENT_SECRET`, downstream access tokens, API keys) | **Secret** | No | Never |
 
 **Redaction** ([logging_setup.py](../src/mcp_server/infrastructure/logging_setup.py)): keys `password`, `token`, `secret`, `api_key`, `authorization`, `email`, `phone` become `[REDACTED]`; strings over 200 characters are truncated; tool results are never logged. New fields that may hold personal data must be added to `REDACT_KEYS` in the same change.
 
@@ -437,7 +457,7 @@ All settings are environment variables, read in [config.py](../src/mcp_server/co
 | Limits | `MCP_MAX_BODY_BYTES` | `1048576` | |
 | | `MCP_GLOBAL_RATE_PER_MIN` | `1500` | |
 | | `MCP_CLIENT_RATE_PER_MIN` | `100` | |
-| | `MCP_TOOL_RATE_LIMITS` | `search_products=60,get_product=120,find_products=60,redis_set=20,redis_hset=20,redis_del=10` | Per client |
+| | `MCP_TOOL_RATE_LIMITS` | `search_products=60,get_product=120,find_products=60,get_find_result=120,get_job_result=120,cancel_find=30,describe_match=60,redis_set=20,redis_hset=20,redis_del=10` | Per client |
 | | `MCP_LOOP_MAX_REPEATS_PER_MIN` | `10` | 0 disables |
 | | `MCP_MAX_CONCURRENCY` | `64` | Per instance |
 | | `MCP_MAX_OUTPUT_CHARS` | `20000` | |
@@ -447,6 +467,13 @@ All settings are environment variables, read in [config.py](../src/mcp_server/co
 | | `MCP_CACHE_MAX_ENTRIES` | `1000` | |
 | Shared state | `MCP_REDIS_URL` | empty | Required with 2+ instances |
 | Voice | `MCP_VOICE_TOOLS_ENABLED` | `true` | |
+| | `MCP_VOICE_DEADLINE_S` | `1.5` | Then "still looking" + `job_id` |
+| | `MCP_VOICE_RESULT_TTL_S` | `300` | Jobs and result handles |
+| | `MCP_VOICE_JOB_TIMEOUT_S` | `30` | Longest background search |
+| | `MCP_VOICE_MAX_JOBS` | `100` | Per instance |
+| Deferred tools | `MCP_TOOL_DEADLINES` | empty | `tool=seconds,…`; > 0 |
+| Catalog API | `MCP_CATALOG_API_URL` | empty (sample data) | https unless localhost |
+| | `MCP_CATALOG_API_TOKEN_URL`, `_CLIENT_ID`, `_CLIENT_SECRET` | empty | All three or none; secret is **secret** |
 | Redis tools | `MCP_REDIS_TOOLS_ENABLED` | `false` | Read [T13](threat-model.md) first |
 | | `MCP_REDIS_TOOLS_URL` | `redis://localhost:6379/0` | `redis://` or `rediss://`; must differ from `MCP_REDIS_URL` |
 | | `MCP_REDIS_TOOLS_MODE` | `readonly` | `readwrite` needs `MCP_AUTH_MODE` `optional` or `required` |
@@ -466,7 +493,7 @@ All settings are environment variables, read in [config.py](../src/mcp_server/co
 | | `OTEL_SERVICE_NAME` | `mcp-server` | |
 | Evals only | `ANTHROPIC_API_KEY` | empty | Not used by the server |
 
-**Startup validation:** semver version; Redis tools URL scheme, mode, prefix and max results; the Redis tools target must not be the rate-limit store (host, port and database compared, credentials ignored); auth mode valid, with issuer, JWKS and resource URLs set and https; readwrite needs auth on, write patterns under the prefix and a confirmation secret of ≥ 32 bytes.
+**Startup validation:** semver version; Redis tools URL scheme, mode, prefix and max results; the Redis tools target must not be the rate-limit store (host, port and database compared, credentials ignored); auth mode valid, with issuer, JWKS and resource URLs set and https; readwrite needs auth on, write patterns under the prefix and a confirmation secret of ≥ 32 bytes; voice durations and tool deadlines > 0; catalog API URLs https (unless localhost) with all or none of the OAuth settings.
 
 ---
 
@@ -480,8 +507,8 @@ This section is the input for threat modeling. [tm.py](threat-modeling/tm.py) en
 | C1 | MCP client (agent, IDE, Postman) | External entity | Internal network | Untrusted; may be driven by a prompt-injected LLM; sends a bearer token when auth is on |
 | C2 | nginx edge | Process | Container, port 8080 (VM: fixed IP 172.28.0.10) | Sets `X-Forwarded-For`, passes or mints `X-Request-Id`, 1 MB cap, denies `/metrics`, re-resolves replicas every 10 s |
 | C3 | MCP server (×N) | Process | Container, UID 10001, read-only root FS, port 8000 | Python 3.13, MCP SDK, Uvicorn; stateless; OAuth resource server (validates, never issues tokens) |
-| C4 | Catalog repository | Data store | In process (v1) | Read-only; cache, budget and resilience decorators |
-| C5 | Rate-limit Redis | Data store | Redis 7, no persistence | Never reachable by tools |
+| C4 | Catalog repository | Data store | In process (sample), or C18 over HTTP | Read-only; cache, budget and resilience decorators (or `DownstreamHttpClient`) |
+| C5 | Rate-limit and voice-state Redis | Data store | Redis 7, no persistence | Rate-limit counters and voice jobs/results (`mcp:voice:*`, TTL 5 min); never reachable by tools |
 | C6 | Redis tools target | Data store | Developer or team Redis | **Opt-in**; read-only by default; guarded single-key writes in `readwrite`; prefix-scoped; capped |
 | C7 | Prometheus | Process | Container, `127.0.0.1:9090` | Scrapes each replica directly; loads alert rules |
 | C8 | Grafana | Process | Shared stack (ADR 0010), `127.0.0.1:3000` | Login required; anonymous access and sign-up off |
@@ -494,6 +521,7 @@ This section is the input for threat modeling. [tm.py](threat-modeling/tm.py) en
 | C15 | OAuth authorization server (IdP) | External entity | Entra ID, Okta, Auth0, Keycloak, … | Issues tokens to C1; publishes JWKS fetched by C3 |
 | C16 | Audit log store | Data store | Platform, access-controlled | `mcp_server.audit` records; proposed 1-year retention |
 | C17 | Docker VM | Process (host) | Private network | Runs C2, C3, C5; deployed over SSH by C12 (`deploy.yml`) |
+| C18 | Third-party API (opt-in) | External entity | Internet or partner network | E.g. a catalog API (`MCP_CATALOG_API_URL`); called only through `DownstreamHttpClient` over https |
 
 ### 9.2 Trust boundaries
 
@@ -507,6 +535,7 @@ This section is the input for threat modeling. [tm.py](threat-modeling/tm.py) en
 | TB6 | Model context | Tool results → C1's LLM | Data a model may treat as instructions; write previews the model asks the user to approve |
 | TB7 | Identity provider | C1 ↔ C15, C3 → C15 | Token issuance (client side), JWKS keys (server side) |
 | TB8 | Deployment | C12 → C17 | SSH (pinned host key), image pull token, deploy files |
+| TB9 | Third-party APIs | C3 → C18 | Queries, catalog data, OAuth client credentials |
 
 ### 9.3 Data flows
 
@@ -529,6 +558,9 @@ This section is the input for threat modeling. [tm.py](threat-modeling/tm.py) en
 | DF15 | C3 → C16 | Log pipeline | Audit records (subject, client, target, status; no values or tokens) | Personal data | TB4 |
 | DF16 | C12 → C17 | SSH | Deploy files, image tag, short-lived GHCR pull token | **Secret** (token) | TB8 |
 | DF17 | C2 → C1 | HTTPS | `401`/`403` with `WWW-Authenticate`; protected resource metadata | Public | TB1 |
+| DF18 | C3 ↔ C5 | Redis | Voice jobs and result handles (owner, SKUs, parsed words, spoken answer) | Internal | TB2 |
+| DF19 | C3 → C18 | HTTPS | Downstream queries and responses | Internal | TB9 |
+| DF20 | C3 → C18 | HTTPS (OAuth 2.0 client credentials) | Client secret, access token | **Secret** | TB9 |
 
 ```mermaid
 flowchart LR
@@ -554,6 +586,9 @@ flowchart LR
   subgraph TB7["Identity provider (TB7)"]
     C15[OAuth authorization server]
   end
+  subgraph TB9["Third-party APIs (TB9)"]
+    C18[Third-party API<br/>opt-in]
+  end
   subgraph TB5["Supply chain (TB5)"]
     C13[PyPI / registries]
     C12[GitHub Actions]
@@ -573,6 +608,8 @@ flowchart LR
   C1 <-- DF13 token --> C15
   C3 -- DF14 JWKS --> C15
   C3 -- DF15 audit --> C10
+  C3 <-- DF18 voice state --> C5
+  C3 -- DF19 / DF20 --> C18
 ```
 
 ### 9.4 Assets
@@ -585,6 +622,8 @@ flowchart LR
 | Confirmation secret | Env (DF10) | **High** | **High** (lets a caller skip the preview) | Low |
 | Audit log | C16 | Medium (personal data) | **High** (evidence) | Medium |
 | Rate-limit counters | C5 | Low | Medium | Medium (falls back to local) |
+| Voice jobs and results | C5 | Medium (another caller's searches) | Medium | Low (expire in minutes) |
+| Downstream credentials and quota | Env, C3 | **High** | Medium | Medium (quota drained = outage) |
 | Credentials and API keys | DF10, CI secrets | **High** | High | Medium |
 | Logs and traces | C9, C10 | Medium | Medium | Low |
 | Image and lock files | GHCR, repo | Low | **High** | Medium |
@@ -594,11 +633,11 @@ flowchart LR
 
 | STRIDE | Main exposure | Controls | Threats |
 |---|---|---|---|
-| Spoofing | Anonymous access while auth is `off`/`optional`; forged or stolen tokens; spoofed `X-Client-Id`, `X-Forwarded-For` or internal subject header | JWT validation (JWKS, asymmetric, `iss`, `aud`, `exp`); per-user limits; staged auth; trusted proxies only; guard strips `x-mcp-auth-subject` | T1, T8, T18, T19 |
+| Spoofing | Anonymous access while auth is `off`/`optional`; forged or stolen tokens; spoofed `X-Client-Id`, `X-Forwarded-For` or internal subject header | JWT validation (JWKS, asymmetric, `iss`, `aud`, `exp`); per-user limits; staged auth; trusted proxies only; guard strips `x-mcp-auth-subject`; jobs bound to `sub` | T1, T8, T18, T19, T21 |
 | Tampering | Model-driven Redis writes; unencrypted internal traffic; supply chain | Write scope, allow-list, one key, dry run + HMAC confirmation bound to the previewed value, no type replacement; `rediss://`; hashes, digests, SHA-pinned Actions | T10, T16, T20 |
 | Repudiation | Anonymous callers | Audit log with `sub` and client ID; `redis_write` audit per applied write; request IDs end to end | T12, T19 |
-| Information disclosure | Redis data; errors; logs; DNS rebinding | Opt-in, prefix, caps; generic errors; redaction; Host/Origin checks | T2, T6, T7, T13, T17 |
-| Denial of service | Floods, agent loops, big payloads, cost | Token buckets, loop detection, body cap, concurrency, quota, cache, circuit breaker | T3, T4, T9, T11 |
+| Information disclosure | Redis data; errors; logs; DNS rebinding | Opt-in, prefix, caps; generic errors; redaction; Host/Origin checks; downstream bodies and secrets never logged | T2, T6, T7, T13, T17, T21, T22 |
+| Denial of service | Floods, agent loops, big payloads, cost | Token buckets, loop detection, body cap, concurrency, quota, cache, circuit breaker; job cap per instance; per-downstream quota | T3, T4, T9, T11, T22 |
 | Elevation of privilege | Prompt injection leading to writes; scope escalation | `redis:write` never anonymous; confirmation proves preview; structured output; prompts say "treat values as data" | T5, T14, T15, T20 |
 
 ### 9.6 Security controls
@@ -618,6 +657,8 @@ flowchart LR
 | Errors | Generic messages; stack traces only in logs | `mcp_tools.py` |
 | Logging | Redaction, truncation, no results, validated request IDs | `logging_setup.py`, `request_context.py` |
 | Resilience | Timeout, retries, circuit breaker | `resilience.py` |
+| Downstream APIs | One client for every HTTP API: https, timeouts, retries (idempotent only), circuit breaker, OAuth client credentials, daily quota, mapped errors | `http_downstream.py`, ADR 0014 |
+| Voice state | Owner-bound jobs and handles, 96-bit ids, strict id patterns, 5 min TTL, job cap | `background_jobs.py`, `voice_sessions.py`, ADR 0013 |
 | Container | Non-root, read-only root FS, tmpfs `/tmp`, healthcheck, restart policy | `Dockerfile`, compose files |
 | Supply chain | See §14 | `.github/`, lock files |
 
@@ -646,6 +687,8 @@ Authoritative list: [threat-model.md](threat-model.md).
 | T18 | Forged, stolen or replayed tokens | ✅ controls; residual: stolen token valid until `exp` |
 | T19 | Anonymous access lingering after auth ships | Open until mode is `required` |
 | T20 | Model overwrites or deletes data | ✅ controls; residual: clients that auto-approve tools |
+| T21 | Another caller reads or cancels a voice job or result | ✅ controls (0.9.0); residual: anonymous callers share one owner |
+| T22 | Third-party secret leaks or paid quota drained | ✅ controls (0.10.0); residual: quota counted per replica |
 
 ---
 
@@ -704,6 +747,9 @@ Tool-call outcomes logged and counted: `ok`, `tool_error`, `unavailable`, `cance
 | `mcp_cache_events_total{result}` | Cache hits and misses |
 | `mcp_downstream_circuit_open` | Circuit state (1 = open) |
 | `mcp_downstream_quota_used`, `_limit`, `_rejected_total` | Daily quota |
+| `mcp_voice_outcomes_total{outcome}` | `find_products`: answered, clarified, no_match, timed_out, pending |
+| `mcp_background_jobs_total{tool,outcome}` | Deferred calls: in_time, deferred, overloaded |
+| `mcp_downstream_http_total{downstream,outcome}`, `mcp_downstream_http_seconds` | Third-party calls: ok, rejected, unavailable, quota_exceeded; latency with retries |
 
 Client IPs are deliberately not metric labels (unbounded cardinality); per-client traffic comes from access logs.
 
@@ -777,17 +823,20 @@ Base `python:3.13-slim` pinned by digest; dependencies installed with `--require
 | Suite | Covers |
 |---|---|
 | `test_architecture.py` | Layer import rules |
-| `test_interface.py` | Tool contract (`tools/list` snapshot), MCP 2026-07-28 conformance, guard behaviour, errors |
+| `test_interface.py` | Tool contract (`tools/list` names and annotations), MCP 2026-07-28 conformance, guard behaviour, errors |
+| `test_tool_schema_snapshot.py` | Full `tools/list` schemas pinned in `tests/snapshots/` (ADR 0015): breaking changes fail with versioning guidance; description changes warn to rerun paid evals |
 | `test_application.py` | Use-case rules |
 | `test_infrastructure.py` | Repositories, resilience, rate limiter |
 | `test_phase3.py` | Cache, quota, per-tool limits, loop detection, request IDs |
 | `test_redis_tools.py`, `test_redis_tools_config.py` | Redis tools, prefix escape, caps, config validation, store isolation |
 | `test_auth.py` | Token validation (signature, algorithms, issuer, audience, expiry, `kid` refresh), modes, scopes, 401/403 challenges, metadata, per-user limits, audit, subject-header stripping |
 | `test_redis_writes.py` | Allow-list, caps, dry run, confirmation binding and expiry, lost-update check, idempotent repeat, audit |
-| `test_voice_search.py` | Spoken numbers, price and stock cues, fuzzy matching |
+| `test_voice_search.py` | Spoken numbers, price and stock cues, fuzzy matching, clarification, voice deadline |
+| `test_voice_sessions.py`, `test_job_tools.py` | Background jobs, owner binding, cancel, expiry, Redis store across instances, result handles, deferred tools, `get_job_result` |
+| `test_http_downstream.py` | Retries, 404/4xx mapping, breaker, transport errors, non-idempotent POST, OAuth refresh on 401, quota, HTTP catalog, settings validation |
 | `test_tracing.py` | Span parenting and attributes |
 | `test_evals_dataset.py` | Eval cases valid against live schemas |
-| Model evals | `evals/cases.jsonl` (19) and `evals/redis_cases.jsonl` (9) and `evals/redis_write_cases.jsonl` (7); deterministic grader; 90% threshold; paid, run per release |
+| Model evals | `evals/cases.jsonl` (27) and `evals/redis_cases.jsonl` (9) and `evals/redis_write_cases.jsonl` (7); deterministic grader; 90% threshold; paid, run per release |
 | Load test | `loadtest/locustfile.py`; target 2× peak; p95 < 500 ms, errors < 1% |
 
 ---
@@ -824,6 +873,9 @@ See [runbook.md](runbook.md) for each alert's steps. Summary:
 | [0010](decisions/0010-shared-observability-stack.md) | One shared observability stack for all MCP servers | Accepted |
 | [0011](decisions/0011-oauth-resource-server.md) | OAuth 2.1 resource server, scopes per request, staged migration; amends 0001 | Accepted |
 | [0012](decisions/0012-guarded-redis-writes.md) | Guarded Redis writes: two-step confirmation, allow-list, auth required | Accepted |
+| [0013](decisions/0013-voice-short-lived-state.md) | Short-lived voice state: background searches and result handles; amends 0002 | Accepted |
+| [0014](decisions/0014-downstream-http-and-deferred-tools.md) | One HTTP client for every downstream; deferred tool calls | Accepted |
+| [0015](decisions/0015-tool-schema-snapshot.md) | Gate the tool surface with a schema snapshot | Accepted |
 
 ---
 
@@ -839,6 +891,9 @@ See [runbook.md](runbook.md) for each alert's steps. Summary:
 - **Unencrypted internal traffic (T16).** Use `rediss://` for sensitive targets.
 - **Shared Grafana admin account (T17).** Login is required; add per-person accounts or SSO before wider use.
 - **Stale data up to 30 s** from the cache.
+- **Anonymous voice jobs share one owner (T21).** Only the 96-bit id protects them until `MCP_AUTH_MODE=required`.
+- **Background jobs run in-process (ADR 0014).** A restart or redeploy loses running jobs, which then read as not found; a cancel on another replica only discards the result. Move to a queue and workers if jobs must survive restarts ([slow-downstreams.md](slow-downstreams.md#is-it-scalable)).
+- **Without `MCP_REDIS_URL`, voice follow-ups are single-instance.** A follow-up on another replica gets "not found".
 
 ### 18.2 Open issues
 
@@ -853,7 +908,8 @@ See [runbook.md](runbook.md) for each alert's steps. Summary:
 | Named service owner and on-call | Before production |
 | 2 weeks of production SLOs | Phase 2 exit |
 | First paid eval runs (catalog and Redis) | Phase 3 |
-| Quota counter is per instance; move to Redis if a paid API bills across instances | When a paid API connects |
+| Quota counter is per instance (catalog `MCP_DOWNSTREAM_DAILY_QUOTA` and `DownstreamHttpClient` quotas, T22); move to a Redis counter if a paid API bills across instances | When a paid API connects |
+| Rolling deploy verified with voice jobs in flight | Before the next release |
 
 ### 18.3 Roadmap ([mcp-server-roadmap.md](mcp-server-roadmap.md))
 
