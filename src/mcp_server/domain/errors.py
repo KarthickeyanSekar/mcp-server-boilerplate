@@ -53,7 +53,7 @@ class ConfirmationInvalid(DomainError):
 class VoiceJobNotFound(DomainError):
     def __init__(self, job_id: str):
         super().__init__(f"No search '{job_id}' for this caller; it finished long ago or never existed. "
-                         "Call find_products again with what the user said.")
+                         "Start the search again with what the user said.")
 
 
 class VoiceResultNotFound(DomainError):
@@ -66,3 +66,16 @@ class ChoiceOutOfRange(DomainError):
     def __init__(self, choice: int, available: int):
         super().__init__(f"Choice {choice} doesn't exist; that result has {available} item(s). "
                          f"Use a number from 1 to {available}.")
+
+
+
+class DownstreamRejected(DomainError):
+    """A downstream API refused the request as invalid (4xx other than 401, 403, 404, 429)."""
+
+    def __init__(self):
+        super().__init__("The data source rejected the request. Check the arguments with the user and try again.")
+
+
+class DownstreamQuotaExceeded(DomainError):
+    def __init__(self):
+        super().__init__("This data source has reached its daily limit. Tell the user to try again after 00:00 UTC.")

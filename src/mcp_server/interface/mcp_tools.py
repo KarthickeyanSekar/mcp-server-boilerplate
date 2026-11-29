@@ -20,19 +20,18 @@ from starlette.responses import JSONResponse, Response
 
 from ..application.product_service import ProductService
 from ..application.voice_search import say_price
-from ..application.voice_sessions import SessionResult, VoiceSessionService
+from ..application.voice_sessions import KIND as FIND_KIND
+from ..application.voice_sessions import SessionResult, VoiceSessionService, session_from_value
 from ..domain.errors import DomainError, DownstreamUnavailable, ProductNotFound
 from ..domain.models import ProductQuery
 from ..infrastructure import observability as obs
 from ..infrastructure.request_context import request_id_var
+from .job_tools import JOB_ID_PATTERN, DeferredJobs, owner_of
 
 log = logging.getLogger("mcp_server.tools")
 
 READ_ONLY = ToolAnnotations(readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=False)
-# cancel_find changes only the caller's own background search, never catalog data.
-CANCELS_JOB = ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False)
 UNAVAILABLE_SPOKEN = "Sorry, I can't reach the catalog right now. Please try again in a moment."
-SUBJECT_HEADER = "x-mcp-auth-subject"  # set by GuardMiddleware from a verified token only (decision 0012)
 PAGE_SIZE_MAX = 50
 
 
@@ -75,11 +74,6 @@ class DescribeMatchOut(BaseModel):
     item: ProductOut
 
 
-class CancelFindOut(BaseModel):
-    cancelled: bool = Field(description="False when the search had already finished; call get_find_result.")
-    speak: str
-
-
 class SearchResultOut(BaseModel):
     items: list[ProductOut]
     page: int
@@ -100,7 +94,7 @@ def cap_output(payload: dict, max_chars: int) -> dict:
             "note": "Output truncated. Narrow the query or use a smaller page size."}
 
 
-async def _run_tool(tool: str, args: dict, coro, ctx: Context | None = None,
+async def run_tool(tool: str, args: dict, coro, ctx: Context | None = None,
                     unavailable_message: str = "The catalog is temporarily unavailable. Retry in a few seconds."):
     """Shared wrapper: metrics, tracing, logging and error mapping for every tool."""
     headers = (ctx.headers if ctx else None) or {}
@@ -140,11 +134,13 @@ async def _run_tool(tool: str, args: dict, coro, ctx: Context | None = None,
 
 
 def register_tools(mcp: MCPServer, service: ProductService, categories: list[str], max_output_chars: int,
-                   voice: VoiceSessionService | None = None) -> None:
+                   voice: VoiceSessionService | None = None, deferred: DeferredJobs | None = None) -> None:
     Category = Literal[tuple(categories)]  # type: ignore[valid-type]
 
     if voice is not None:
         _register_voice_tools(mcp, voice, Category)
+        if deferred is not None:  # get_job_result can read find_products jobs too
+            deferred.register(FIND_KIND, lambda v: _find_out(session_from_value(v), count=False).model_dump())
 
     @mcp.tool(annotations=READ_ONLY)
     async def search_products(
@@ -165,7 +161,7 @@ def register_tools(mcp: MCPServer, service: ProductService, categories: list[str
                                                  "total": result.total, "has_more": result.has_more},
                                                 max_output_chars))
 
-        return await _run_tool("search_products", args, run(), ctx)
+        return await run_tool("search_products", args, run(), ctx)
 
     @mcp.tool(annotations=READ_ONLY)
     async def get_product(
@@ -177,25 +173,18 @@ def register_tools(mcp: MCPServer, service: ProductService, categories: list[str
         async def run():
             return ProductOut(**asdict(await service.get(sku)))
 
-        return await _run_tool("get_product", {"sku": sku}, run(), ctx)
+        return await run_tool("get_product", {"sku": sku}, run(), ctx)
 
 
-def _owner(ctx: Context | None) -> str:
-    """Who owns voice jobs and results: the verified caller, or one shared anonymous owner whose
-    ids are protected only by being unguessable (decision 0013, threat T21)."""
-    headers = (ctx.headers if ctx else None) or {}
-    subject = headers.get(SUBJECT_HEADER)
-    return f"user:{subject}" if subject else "anonymous"
-
-
-def _find_out(s: SessionResult) -> FindProductsOut:
+def _find_out(s: SessionResult, count: bool = True) -> FindProductsOut:
     r = s.result
-    if s.job_id:
-        outcome = "pending"
-    else:
-        outcome = ("timed_out" if r.timed_out else "clarified" if r.needs_clarification
-                   else "answered" if r.matches else "no_match")
-    obs.VOICE_OUTCOMES.labels(outcome).inc()
+    if count:
+        if s.job_id:
+            outcome = "pending"
+        else:
+            outcome = ("timed_out" if r.timed_out else "clarified" if r.needs_clarification
+                       else "answered" if r.matches else "no_match")
+        obs.VOICE_OUTCOMES.labels(outcome).inc()
     u = r.understood
     return FindProductsOut(
         speak=r.speak,
@@ -213,7 +202,7 @@ def _find_out(s: SessionResult) -> FindProductsOut:
 
 
 def _register_voice_tools(mcp: MCPServer, voice: VoiceSessionService, Category) -> None:  # noqa: N803
-    job_id_arg = Field(pattern=r"^job_[A-Za-z0-9_-]{16}$", description="The job_id find_products returned.")
+    job_id_arg = Field(pattern=JOB_ID_PATTERN, description="The job_id find_products returned.")
 
     @mcp.tool(annotations=READ_ONLY)
     async def find_products(
@@ -235,9 +224,9 @@ def _register_voice_tools(mcp: MCPServer, voice: VoiceSessionService, Category) 
         args = dict(utterance=utterance, max_price=max_price, in_stock_only=in_stock_only, category=category)
 
         async def run():
-            return _find_out(await voice.find(_owner(ctx), utterance, max_price, in_stock_only, category))
+            return _find_out(await voice.find(owner_of(ctx), utterance, max_price, in_stock_only, category))
 
-        return await _run_tool("find_products", args, run(), ctx, unavailable_message=UNAVAILABLE_SPOKEN)
+        return await run_tool("find_products", args, run(), ctx, unavailable_message=UNAVAILABLE_SPOKEN)
 
     @mcp.tool(annotations=READ_ONLY)
     async def get_find_result(
@@ -249,25 +238,10 @@ def _register_voice_tools(mcp: MCPServer, voice: VoiceSessionService, Category) 
         start a new search."""
 
         async def run():
-            return _find_out(await voice.check(_owner(ctx), job_id))
+            return _find_out(await voice.check(owner_of(ctx), job_id))
 
-        return await _run_tool("get_find_result", {"job_id": job_id}, run(), ctx,
+        return await run_tool("get_find_result", {"job_id": job_id}, run(), ctx,
                                unavailable_message=UNAVAILABLE_SPOKEN)
-
-    @mcp.tool(annotations=CANCELS_JOB)
-    async def cancel_find(
-        job_id: Annotated[str, job_id_arg],
-        ctx: Context | None = None,
-    ) -> CancelFindOut:
-        """Stop a slow find_products search when the user no longer wants it (they changed their mind,
-        asked for something else, or are hanging up). Only stops the caller's own search."""
-
-        async def run():
-            stopped = await voice.cancel(_owner(ctx), job_id)
-            return CancelFindOut(cancelled=stopped, speak="Okay, I've stopped that search." if stopped
-                                 else "That search had already finished.")
-
-        return await _run_tool("cancel_find", {"job_id": job_id}, run(), ctx, unavailable_message=UNAVAILABLE_SPOKEN)
 
     @mcp.tool(annotations=READ_ONLY)
     async def describe_match(
@@ -281,10 +255,10 @@ def _register_voice_tools(mcp: MCPServer, voice: VoiceSessionService, Category) 
         without searching again. Use the result_id from the latest find_products answer."""
 
         async def run():
-            d = await voice.describe(_owner(ctx), result_id, choice)
+            d = await voice.describe(owner_of(ctx), result_id, choice)
             return DescribeMatchOut(speak=d.speak, item=ProductOut(**asdict(d.product)))
 
-        return await _run_tool("describe_match", {"result_id": result_id, "choice": choice}, run(), ctx,
+        return await run_tool("describe_match", {"result_id": result_id, "choice": choice}, run(), ctx,
                                unavailable_message=UNAVAILABLE_SPOKEN)
 
 

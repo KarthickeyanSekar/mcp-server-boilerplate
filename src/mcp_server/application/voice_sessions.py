@@ -6,25 +6,18 @@ bound to the caller, so any instance can answer and nothing outlives the convers
 
 from __future__ import annotations
 
-import asyncio
-import secrets
 from dataclasses import asdict, dataclass
 
-from ..domain.errors import (
-    ChoiceOutOfRange,
-    DomainError,
-    DownstreamUnavailable,
-    ProductNotFound,
-    VoiceJobNotFound,
-    VoiceResultNotFound,
-)
+from ..domain.errors import ChoiceOutOfRange, ProductNotFound, VoiceResultNotFound
 from ..domain.models import Product
-from ..domain.ports import ProductRepository, ShortLivedStore
+from ..domain.ports import ProductRepository
+from .background_jobs import CANCELLED as JOB_CANCELLED
+from .background_jobs import FAILED, PENDING, BackgroundJobs, new_id
 from .voice_search import TIMED_OUT_SPEECH, SpokenRequest, VoiceMatch, VoiceResult, VoiceSearchService, say_price
 
 STILL_LOOKING = "I'm still looking. Give me a moment and I'll check again."
 CANCELLED = "Okay, I've stopped that search."
-_PENDING, _DONE, _CANCELLED = "pending", "done", "cancelled"
+KIND = "find_products"
 
 
 @dataclass(frozen=True)
@@ -39,10 +32,6 @@ class SessionResult:
 class MatchDetail:
     speak: str
     product: Product
-
-
-def _new_id(prefix: str) -> str:
-    return f"{prefix}_{secrets.token_urlsafe(12)}"  # unguessable: possession is part of the access check
 
 
 def _to_dict(r: VoiceResult) -> dict:
@@ -63,54 +52,36 @@ def _from_dict(d: dict) -> VoiceResult:
 
 
 class VoiceSessionService:
-    def __init__(self, voice: VoiceSearchService, repository: ProductRepository, store: ShortLivedStore,
-                 deadline_s: float, job_timeout_s: float, ttl_s: float, max_jobs: int):
+    def __init__(self, voice: VoiceSearchService, repository: ProductRepository, jobs: BackgroundJobs,
+                 job_timeout_s: float, deadline_s: float | None = None):
+        self._deadline_s = deadline_s  # None: the job runner's default (MCP_VOICE_DEADLINE_S)
         self._voice = voice
         self._repo = repository
-        self._store = store
-        self._deadline_s = deadline_s
+        self._jobs = jobs
         self._job_timeout_s = job_timeout_s
-        self._ttl_s = ttl_s
-        self._max_jobs = max_jobs
-        self._tasks: dict[str, asyncio.Task] = {}  # jobs running on this instance, for cancel
 
     async def find(self, owner: str, utterance: str, max_price: float | None = None,
                    in_stock_only: bool | None = None, category: str | None = None) -> SessionResult:
-        search = asyncio.ensure_future(
-            self._voice.find(utterance, max_price, in_stock_only, category, deadline_s=self._job_timeout_s))
-        done, _ = await asyncio.wait({search}, timeout=self._deadline_s)
-        if done:
-            return await self._answer(owner, search.result())
-        if len(self._tasks) >= self._max_jobs:
-            # Too many slow searches at once: don't pile up work, just tell the caller (spec R4 fallback).
-            search.cancel()
+        outcome = await self._jobs.run(owner, KIND, self._complete(owner, utterance, max_price, in_stock_only,
+                                                                  category), deadline_s=self._deadline_s)
+        if outcome.overloaded:
             return SessionResult(VoiceResult(speak=TIMED_OUT_SPEECH, timed_out=True))
-        job_id = _new_id("job")
-        await self._store.put(f"job:{job_id}", {"owner": owner, "status": _PENDING}, self._ttl_s)
-        self._tasks[job_id] = asyncio.ensure_future(self._finish(owner, job_id, search))
-        return SessionResult(VoiceResult(speak=STILL_LOOKING, timed_out=True), job_id=job_id)
+        if outcome.job_id:
+            return SessionResult(VoiceResult(speak=STILL_LOOKING, timed_out=True), job_id=outcome.job_id)
+        return session_from_value(outcome.value)
 
     async def check(self, owner: str, job_id: str) -> SessionResult:
-        job = await self._job(owner, job_id)
-        if job["status"] == _PENDING:
+        job = await self._jobs.check(owner, KIND, job_id)
+        if job.status == PENDING:
             return SessionResult(VoiceResult(speak=STILL_LOOKING, timed_out=True), job_id=job_id)
-        if job["status"] == _CANCELLED:
+        if job.status == JOB_CANCELLED:
             return SessionResult(VoiceResult(speak=CANCELLED))
-        return SessionResult(_from_dict(job["result"]), result_id=job.get("result_id"))
-
-    async def cancel(self, owner: str, job_id: str) -> bool:
-        """Stop a running search. Returns False when it had already finished (nothing to stop)."""
-        job = await self._job(owner, job_id)
-        if job["status"] != _PENDING:
-            return False
-        task = self._tasks.pop(job_id, None)
-        if task is not None:  # running here; on another instance it stops writing when it sees the flag
-            task.cancel()
-        await self._store.put(f"job:{job_id}", {"owner": owner, "status": _CANCELLED}, self._ttl_s)
-        return True
+        if job.status == FAILED:
+            return SessionResult(VoiceResult(speak=TIMED_OUT_SPEECH, timed_out=True))
+        return session_from_value(job.value)
 
     async def describe(self, owner: str, result_id: str, choice: int) -> MatchDetail:
-        stored = await self._store.get(f"result:{result_id}")
+        stored = await self._jobs.store.get(f"result:{result_id}")
         if stored is None or stored.get("owner") != owner:
             raise VoiceResultNotFound(result_id)
         skus = stored["skus"]
@@ -125,35 +96,18 @@ class VoiceSessionService:
                   f"and is {stock}.",
             product=product)
 
-    async def _answer(self, owner: str, result: VoiceResult) -> SessionResult:
-        if not result.matches:
-            return SessionResult(result)
-        result_id = _new_id("res")
-        await self._store.put(f"result:{result_id}",
-                              {"owner": owner, "skus": [m.product.sku for m in result.matches]}, self._ttl_s)
-        return SessionResult(result, result_id=result_id)
+    async def _complete(self, owner: str, utterance: str, max_price: float | None, in_stock_only: bool | None,
+                        category: str | None) -> dict:
+        result = await self._voice.find(utterance, max_price, in_stock_only, category,
+                                        deadline_s=self._job_timeout_s)
+        result_id = None
+        if result.matches:  # remember only SKUs; details are read fresh by describe_match
+            result_id = new_id("res")
+            await self._jobs.store.put(f"result:{result_id}",
+                                       {"owner": owner, "skus": [m.product.sku for m in result.matches]},
+                                       self._jobs.ttl_s)
+        return {"result": _to_dict(result), "result_id": result_id}
 
-    async def _finish(self, owner: str, job_id: str, search: asyncio.Future) -> None:
-        try:
-            result = await search
-        except asyncio.CancelledError:
-            search.cancel()
-            raise
-        except (DownstreamUnavailable, DomainError):
-            # Don't leave the caller polling forever; the catalog failure is spoken like a timeout.
-            result = VoiceResult(speak=TIMED_OUT_SPEECH, timed_out=True)
-        finally:
-            self._tasks.pop(job_id, None)
-        job = await self._store.get(f"job:{job_id}")
-        if job is None or job.get("status") != _PENDING:  # cancelled elsewhere, or expired
-            return
-        answered = await self._answer(owner, result)
-        await self._store.put(f"job:{job_id}", {"owner": owner, "status": _DONE, "result": _to_dict(result),
-                                                "result_id": answered.result_id}, self._ttl_s)
 
-    async def _job(self, owner: str, job_id: str) -> dict:
-        job = await self._store.get(f"job:{job_id}")
-        if job is None or job.get("owner") != owner:  # another caller's job looks like no job
-            raise VoiceJobNotFound(job_id)
-        return job
-
+def session_from_value(value: dict) -> SessionResult:
+    return SessionResult(_from_dict(value["result"]), result_id=value.get("result_id"))

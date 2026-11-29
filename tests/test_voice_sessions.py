@@ -5,6 +5,7 @@ import asyncio
 import fakeredis
 import pytest
 
+from mcp_server.application.background_jobs import BackgroundJobs
 from mcp_server.application.voice_search import VoiceSearchService
 from mcp_server.application.voice_sessions import CANCELLED, STILL_LOOKING, VoiceSessionService
 from mcp_server.bootstrap import build_app
@@ -30,8 +31,10 @@ class _GatedRepository(InMemoryProductRepository):
 
 def _service(repo=None, store=None, max_jobs=10, ttl_s=60.0):
     repo = repo or InMemoryProductRepository()
-    return VoiceSessionService(VoiceSearchService(repo), repo, store or InMemoryShortLivedStore(),
-                               deadline_s=0.05, job_timeout_s=5, ttl_s=ttl_s, max_jobs=max_jobs)
+    jobs = BackgroundJobs(store or InMemoryShortLivedStore(), deadline_s=0.05, ttl_s=ttl_s, max_jobs=max_jobs)
+    svc = VoiceSessionService(VoiceSearchService(repo), repo, jobs, job_timeout_s=5)
+    svc.cancel = jobs.cancel  # cancel_find goes straight to the shared job runner
+    return svc
 
 
 def test_fast_answer_carries_result_id_for_follow_ups():
@@ -160,7 +163,7 @@ def test_tools_end_to_end_find_then_describe_and_unknown_job():
     assert picked["structuredContent"]["item"]["sku"] == "SKU-1001"
     missing = result(call(build_app(Settings(), voice_store=store), "get_find_result",
                           {"job_id": "job_AbCdEfGhIjKlMnOp"}))
-    assert missing["isError"] and "Call find_products again" in missing["content"][0]["text"]
+    assert missing["isError"] and "Start the search again" in missing["content"][0]["text"]
 
 
 @pytest.mark.parametrize("name", ["MCP_VOICE_RESULT_TTL_S", "MCP_VOICE_JOB_TIMEOUT_S", "MCP_VOICE_MAX_JOBS"])

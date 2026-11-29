@@ -81,9 +81,12 @@ class DailyQuota:
     """Counts calls per UTC day. In-process; swap for Redis INCR when the downstream is
     shared and billed across instances."""
 
-    def __init__(self, limit: int, today=lambda: datetime.now(UTC).date()):
+    def __init__(self, limit: int, today=lambda: datetime.now(UTC).date(), track_metrics: bool = True):
         self.limit = limit
-        obs.QUOTA_LIMIT.set(limit)
+        # The quota gauges describe the catalog downstream; other downstreams (DownstreamHttpClient) count separately.
+        self._track = track_metrics
+        if track_metrics:
+            obs.QUOTA_LIMIT.set(limit)
         self._today = today
         self._day = None
         self._used = 0
@@ -97,7 +100,8 @@ class DailyQuota:
             if self._used >= self.limit:
                 return False
             self._used += 1
-            obs.QUOTA_USED.set(self._used)
+            if self._track:
+                obs.QUOTA_USED.set(self._used)
             return True
 
 
