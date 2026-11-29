@@ -84,7 +84,7 @@ In production, run the same grouping in your log store. Behind nginx or a load b
 
 ## Common procedures
 
-**Roll back:** redeploy the previous image tag. Tool schemas are backward compatible within a minor version (see [versioning.md](versioning.md)), so rolling back one minor version is safe.
+**Roll back:** redeploy the previous image tag (on the VM: `deploy/vm/deploy.sh <previous-tag>`, [decision 0009](decisions/0009-docker-vm-rolling-deploy.md)). Tool schemas are backward compatible within a minor version (see [versioning.md](versioning.md)), so rolling back one minor version is safe.
 
 **Restart:** rolling restart. Uvicorn drains in-flight requests for up to 20 s on SIGTERM.
 
