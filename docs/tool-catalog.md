@@ -8,7 +8,11 @@ Tool names and schemas are a public API. Add optional fields; never rename or re
 |---|---|---|---|---|---|
 | `search_products` | Find products by name when the SKU is unknown | Read-only | `query` (1–100 chars), `category` (enum, optional), `in_stock_only` (bool), `page` (1–1000), `page_size` (1–50) | p95 < 300 ms | 60/min per client (plus the shared 100/min client limit) |
 | `get_product` | Full details for one known SKU | Read-only | `sku` (pattern `SKU-\d{4}`) | p95 < 200 ms | 120/min per client (plus the shared 100/min client limit) |
-| `find_products` | Voice-first finder: takes the user's words as spoken, returns a read-aloud `speak` sentence and at most 3 items (on by default; `MCP_VOICE_TOOLS_ENABLED`) | Read-only | `utterance` (1–300 chars), `max_price` (> 0, optional), `in_stock_only` (bool, optional), `category` (enum, optional) | p95 < 300 ms | 60/min per client (plus the shared 100/min client limit) |
+| `find_products` | Voice-first finder: takes the user's words as spoken, returns a read-aloud `speak` sentence and at most 3 items, or a clarifying question with `options` when the request is too vague (on by default; `MCP_VOICE_TOOLS_ENABLED`) | Read-only | `utterance` (1–300 chars), `max_price` (> 0, optional), `in_stock_only` (bool, optional), `category` (enum, optional) | p95 < 300 ms | 60/min per client (plus the shared 100/min client limit) |
+| `get_find_result` | Check a slow `find_products` search by `job_id` (voice tools; [decision 0013](decisions/0013-voice-short-lived-state.md)) | Read-only | `job_id` (pattern `job_` + 16 chars) | p95 < 100 ms | 120/min per client (plus the shared 100/min client limit) |
+| `cancel_find` | Stop the caller's own slow job (any deferrable tool, e.g. `find_products`) | Changes the caller's own job only (`readOnlyHint: false`, not destructive) | `job_id` | p95 < 100 ms | 30/min per client (plus the shared 100/min client limit) |
+| `get_job_result` | Read any slow tool call that returned a `job_id` ([decision 0014](decisions/0014-downstream-http-and-deferred-tools.md)) | Read-only | `job_id` (pattern `job_` + 16 chars) | p95 < 100 ms | 120/min per client (plus the shared 100/min client limit) |
+| `describe_match` | Details for item 1–3 of a voice result, without searching again | Read-only | `result_id` (pattern `res_` + 16 chars), `choice` (1–3) | p95 < 200 ms | 60/min per client (plus the shared 100/min client limit) |
 
 ### Redis tools (opt-in: `MCP_REDIS_TOOLS_ENABLED=true`; [decision 0007](decisions/0007-redis-tools.md))
 All read-only. Every `key` and `pattern` must start with `MCP_REDIS_TOOLS_KEY_PREFIX`. Counts are capped at `MCP_REDIS_TOOLS_MAX_RESULTS` (100). No result cache: reads are live.
@@ -43,7 +47,11 @@ Errors tell the model what to do next: a missing key points to `redis_scan_keys`
 |---|---|
 | `search_products` | `SearchResultOut`: `items[]` (`ProductOut`), `page`, `total`, `has_more`, `truncated`, `note` |
 | `get_product` | `ProductOut`: `sku`, `name`, `category`, `price`, `in_stock` |
-| `find_products` | `FindProductsOut`: `speak`, `items[]` (`SpokenItemOut`: `sku`, `name`, `price`, `price_spoken`, `in_stock`), `more_available`, `understood` |
+| `find_products` | `FindProductsOut`: `speak`, `items[]` (`SpokenItemOut`: `sku`, `name`, `price`, `price_spoken`, `in_stock`), `more_available`, `understood`, `needs_clarification`, `options[]` (up to 4 categories; `items` is empty when clarifying), `timed_out` (no answer yet), `job_id` (search still running: call `get_find_result`), `result_id` (pass to `describe_match`) |
+| `get_find_result` | `FindProductsOut` (same as `find_products`) |
+| `cancel_find` | `CancelFindOut`: `cancelled`, `speak` |
+| `get_job_result` | `JobResultOut`: `status` (`pending`, `done`, `failed`, `cancelled`), `tool`, `message`, `result` (the tool's own output once done) |
+| `describe_match` | `DescribeMatchOut`: `speak`, `item` (`ProductOut`) |
 
 ## Rules for every tool
 - Typed return model, so the tool publishes an `outputSchema` (MCP 2026-07-28)

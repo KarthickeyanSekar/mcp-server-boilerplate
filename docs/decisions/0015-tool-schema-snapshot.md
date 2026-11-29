@@ -1,4 +1,4 @@
-# 0013: Gate the tool surface with a schema snapshot
+# 0015: Gate the tool surface with a schema snapshot
 
 **Status:** Accepted · 2026-11-29
 

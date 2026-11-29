@@ -1,4 +1,4 @@
-"""Test helper: capture, normalise and diff the public `tools/list` surface (decision 0013)."""
+"""Test helper: capture, normalise and diff the public `tools/list` surface (decision 0015)."""
 
 from __future__ import annotations
 

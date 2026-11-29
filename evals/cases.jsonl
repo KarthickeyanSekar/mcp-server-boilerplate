@@ -17,3 +17,11 @@
 {"id": "voice-spoken-price", "prompt": "[voice call] uh do you have a wireless mouse under twenty five bucks", "expect": {"tool": "find_products"}}
 {"id": "voice-misheard", "prompt": "[voice call] I'm looking for a mechanical key bored", "expect": {"tool": "find_products"}}
 {"id": "voice-in-stock", "prompt": "[voice call] any headsets available right now?", "expect": {"tool": "find_products"}}
+{"id": "voice-vague", "prompt": "[voice call] hi um I want to buy something", "expect": {"tool": "find_products"}}
+{"id": "voice-category-answer", "prompt": "[voice call] you asked what kind, it's audio, something wireless", "expect": {"tool": "find_products"}}
+{"id": "voice-no-tool", "prompt": "[voice call] thanks, that's all I needed, bye", "expect": {"tool": null}}
+{"id": "voice-check-slow-search", "prompt": "[voice call] You told me you were still looking and gave job_id job_AbCdEfGhIjKlMnOp. Is it done yet?", "expect": {"tool": "get_find_result", "args": {"job_id": "job_AbCdEfGhIjKlMnOp"}}}
+{"id": "voice-cancel-search", "prompt": "[voice call] Never mind, stop that search (job_id job_AbCdEfGhIjKlMnOp), I'll call back later.", "expect": {"tool": "cancel_find", "args": {"job_id": "job_AbCdEfGhIjKlMnOp"}}}
+{"id": "voice-pick-second", "prompt": "[voice call] Your last answer had result_id res_QrStUvWxYz012345. Tell me more about the second one.", "expect": {"tool": "describe_match", "args": {"result_id": "res_QrStUvWxYz012345", "choice": 2}}}
+{"id": "voice-no-tool-hold", "prompt": "[voice call] hold on a sec, my dog is barking", "expect": {"tool": null}}
+{"id": "job-generic-check", "prompt": "Earlier a tool said it was still working and gave me job_id job_ZyXwVuTsRqPoNmLk. Is that result ready?", "expect": {"tool": "get_job_result", "args": {"job_id": "job_ZyXwVuTsRqPoNmLk"}}}

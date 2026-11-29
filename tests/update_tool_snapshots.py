@@ -1,4 +1,4 @@
-"""Regenerate tests/snapshots/*.json from the current tool surface (decision 0013).
+"""Regenerate tests/snapshots/*.json from the current tool surface (decision 0015).
 
 Run: .venv/bin/python -m tests.update_tool_snapshots
 Then review the diff, update CHANGELOG.md and, if descriptions changed, rerun the paid evals before release.

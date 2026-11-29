@@ -1,4 +1,4 @@
-"""Tool surface snapshot gate: `tools/list` may not change by accident (decision 0013)."""
+"""Tool surface snapshot gate: `tools/list` may not change by accident (decision 0015)."""
 
 from __future__ import annotations
 
