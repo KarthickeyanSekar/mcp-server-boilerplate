@@ -1,0 +1,27 @@
+# VM overrides (decision 0009). Used by deploy/vm/deploy.sh:
+#   docker compose -f docker-compose.yml -f vm/docker-compose.vm.yml ...
+# The image comes from GHCR (MCP_IMAGE, set by deploy.sh); nothing is built on the VM.
+services:
+  redis:
+    restart: unless-stopped
+  mcp:
+    pull_policy: missing
+    restart: unless-stopped
+    environment:
+      # Trust X-Forwarded-For only from nginx's fixed address below (exact IP match).
+      MCP_TRUSTED_PROXIES: 172.28.0.10
+    logging:
+      driver: json-file
+      options: { max-size: "20m", max-file: "5" }
+  nginx:
+    restart: unless-stopped
+    networks:
+      default: { ipv4_address: 172.28.0.10 }
+    logging:
+      driver: json-file
+      options: { max-size: "20m", max-file: "5" }
+
+networks:
+  default:
+    ipam:
+      config: [{ subnet: 172.28.0.0/24 }]

@@ -1,0 +1,11 @@
+# Local dev override: attach Prometheus to the server stack's network so the mcp-local job
+# finds its replicas. Start deploy/docker-compose.yml first, then:
+#   docker compose -f deploy/observability/docker-compose.yml -f deploy/observability/docker-compose.local.yml up -d
+services:
+  prometheus:
+    networks: [default, mcp-server]
+
+networks:
+  mcp-server:
+    name: mcp-server_default
+    external: true

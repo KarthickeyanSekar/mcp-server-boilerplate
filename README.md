@@ -22,7 +22,11 @@ In VS Code, use the **Run and Debug** panel: "MCP server (local)", "Tests (all)"
 ```bash
 docker compose -f deploy/docker-compose.yml up --build
 ```
-Add `--profile observability` for Prometheus (http://localhost:9090) and the Grafana traffic dashboard (http://localhost:3000).
+Monitoring is a separate stack shared by all your MCP servers: one Prometheus (http://localhost:9090) and the Grafana traffic dashboard (http://localhost:3000), with a per-server filter. Start it alongside the stack above:
+```bash
+docker compose -f deploy/observability/docker-compose.yml -f deploy/observability/docker-compose.local.yml up -d
+```
+In production, deploy it once and add each server as a scrape target ([runbook](docs/runbook.md#dashboard)).
 
 ## Setup checklist
 
@@ -45,7 +49,7 @@ What to configure, in order. Settings are environment variables (see [Configurat
 | 13 | Production | Behind a load balancer | `MCP_TRUSTED_PROXIES` | Yes, if behind one |
 | 14 | Production | 2+ instances | `MCP_REDIS_URL` for shared rate limits | Yes, if more than one instance |
 | 15 | Production | Build identity | `docker build --build-arg MCP_BUILD_ID=$(git rev-parse --short HEAD) .` | Recommended |
-| 16 | Production | Observability | `OTEL_EXPORTER_OTLP_ENDPOINT`; scrape `/metrics`; load [prometheus-alerts.yml](deploy/prometheus-alerts.yml) and the [Grafana dashboard](deploy/grafana/dashboards/mcp-traffic.json) | Recommended |
+| 16 | Production | Observability | `OTEL_EXPORTER_OTLP_ENDPOINT`; scrape `/metrics`; load [prometheus-alerts.yml](deploy/observability/prometheus-alerts.yml) and the [Grafana dashboard](deploy/observability/grafana/dashboards/mcp-traffic.json), or run the shared stack in [deploy/observability/](deploy/observability/) | Recommended |
 | 17 | Production | Cost cap | `MCP_DOWNSTREAM_DAILY_QUOTA` before connecting a paid API | Yes, if a paid API is used |
 
 ## Testing with Postman
@@ -117,6 +121,7 @@ Also: [CONTRIBUTING.md](CONTRIBUTING.md) (setup, PR rules) · [SECURITY.md](SECU
 |---|---|
 | [Production requirements](docs/mcp-server-production-requirements.md) | The full checklist |
 | [Roadmap](docs/mcp-server-roadmap.md) | Phases and progress |
+| [Software design document](docs/software-design-document.md) | Components, trust boundaries, data flows; share with threat-modeling reviewers ([pytm model](docs/threat-modeling/)) |
 | [Architecture](docs/architecture.md) | Layers, request flow, how to extend |
 | [Decisions](docs/decisions/) | Why things are the way they are |
 | [Tool catalog](docs/tool-catalog.md) | Tool contracts and rules |

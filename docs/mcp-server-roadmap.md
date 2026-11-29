@@ -43,7 +43,7 @@ Nothing else should start until these are answered. They decide whether large pa
 - [x] **Tool catalog v1:** name, purpose, input schema, read/write, latency budget, rate limit per tool (§12 Q1)
 - [x] **Exposure decision:** internal network / localhost / public (§12 Q2). Recommendation: internal only.
 - [x] **Transport decision:** stateless + JSON responses, no `GET /mcp` stream (recommended), or sessions in Redis + SSE
-- [ ] **Hosting target:** Kubernetes / ECS / Cloud Run / VM (§12 Q4)
+- [~] **Hosting target:** Kubernetes / ECS / Cloud Run / VM (§12 Q4). Docker VM with rolling deploys for the first internal environment ([decision 0009](decisions/0009-docker-vm-rolling-deploy.md)); managed platform still open
 - [ ] **Traffic shape:** is 1,000/min the average or the peak? (§12 Q5)
 - [x] **Clients:** who connects, and do they send an `Origin` header? (§12 Q6) — answered 2026-11-29: yes; allowed origins are configured per environment with `MCP_ALLOWED_ORIGINS`
 - [x] **Threat model** (one page): no-auth abuse, prompt injection, data exposure, cost abuse
@@ -105,7 +105,7 @@ Goal: run reliably at the target load with someone on call.
 - [x] Metrics: rate, errors, p50/p95/p99 per tool, 429 count (§8)
 - [x] OpenTelemetry tracing to downstream services (§8) — full chain (client trace → HTTP → tool → downstream) since 0.5.0
 - [x] Alerts: error rate > 2%, p95 over SLO, 429 spike, instance down (§8)
-- [x] Dashboard: traffic by tool and by client key (§8) — Grafana dashboard `deploy/grafana/dashboards/mcp-traffic.json` (by tool); by client from access logs, not metric labels ([runbook](runbook.md#dashboard))
+- [x] Dashboard: traffic by tool and by client key (§8) — Grafana dashboard `deploy/observability/grafana/dashboards/mcp-traffic.json` (by tool); by client from access logs, not metric labels ([runbook](runbook.md#dashboard))
 - [x] Container runs as non-root with a read-only filesystem; secrets in a secret manager (§9)
 - [~] CI/CD with rolling or blue-green deploys (§11) — CI done; deploy waits on hosting target
 - [x] Runbook: block a client, roll back, scale out, restart (§11)

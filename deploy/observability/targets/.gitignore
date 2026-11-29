@@ -1,0 +1,2 @@
+# Real target lists hold private addresses; keep them on the monitoring host.
+*.yml

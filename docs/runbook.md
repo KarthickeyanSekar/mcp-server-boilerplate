@@ -1,7 +1,7 @@
 # Runbook
 
 **Service:** product-catalog MCP server · **Owner:** _to assign_ · **On-call:** _to assign_
-**Dashboards:** Grafana "MCP server: traffic" (`deploy/grafana/dashboards/mcp-traffic.json`; see [Dashboard](#dashboard)) · metrics at `/metrics` (internal only) · **Alerts:** `deploy/prometheus-alerts.yml`
+**Dashboards:** Grafana "MCP server: traffic" (`deploy/observability/grafana/dashboards/mcp-traffic.json`; see [Dashboard](#dashboard)) · metrics at `/metrics` (internal only) · **Alerts:** `deploy/observability/prometheus-alerts.yml`
 
 ## Quick reference
 
@@ -64,10 +64,13 @@
 4. To raise the cap, change `MCP_DOWNSTREAM_DAILY_QUOTA` and redeploy (this resets today's in-process count)
 
 ## Dashboard
-`deploy/grafana/dashboards/mcp-traffic.json` is a Grafana dashboard over the `/metrics` series: requests/min, 5xx rate, rejections (429/503), and per tool: calls, outcomes, p95 latency and error ratio; plus rate limits by limiter, agent loops, in-flight requests per instance, cache hit ratio and downstream quota/circuit.
+`deploy/observability/grafana/dashboards/mcp-traffic.json` is a Grafana dashboard over the `/metrics` series: requests/min, 5xx rate, rejections (429/503), and per tool: calls, outcomes, p95 latency and error ratio; plus rate limits by limiter, agent loops, in-flight requests per instance, cache hit ratio and downstream quota/circuit.
 
-- **Local:** `docker compose -f deploy/docker-compose.yml --profile observability up --build`, then Grafana at http://localhost:3000 (anonymous viewer) and Prometheus at http://localhost:9090. Prometheus scrapes each replica directly and loads `prometheus-alerts.yml`.
-- **Production:** import the JSON into your Grafana and point its `prometheus` datasource (uid `prometheus`) at the Prometheus that scrapes the servers.
+One Prometheus and Grafana serve every MCP server ([decision 0010](decisions/0010-shared-observability-stack.md)); they live in `deploy/observability/`, separate from the server stack. Pick a server with the **MCP server** dropdown (the `service` label), or leave it on All.
+
+- **Local:** start the servers (`docker compose -f deploy/docker-compose.yml up --build`), then `docker compose -f deploy/observability/docker-compose.yml -f deploy/observability/docker-compose.local.yml up -d`. Grafana at http://localhost:3000 (anonymous viewer), Prometheus at http://localhost:9090. The `mcp-local` job scrapes each replica directly and loads `prometheus-alerts.yml`.
+- **Production:** deploy `deploy/observability/` once, on a monitoring host on the same private network as the servers: `docker compose -f deploy/observability/docker-compose.yml up -d`.
+- **Add a server:** on the monitoring host, copy `targets/servers.yml.example` to `targets/<name>.yml` and list each replica's private `host:8000` with a unique `service` label. Prometheus picks it up within a minute, no restart. Check http://localhost:9090/targets. Don't open `/metrics` through nginx to make this work (threat T16).
 
 ### Traffic by client
 Client IPs are deliberately **not** metric labels (unbounded cardinality without auth). Per-client traffic comes from the JSON access log (`msg: "request"`, field `client` = IP, or IP plus `X-Client-Id`). Top clients and their 429 counts:
@@ -81,7 +84,7 @@ In production, run the same grouping in your log store. Behind nginx or a load b
 
 ## Common procedures
 
-**Roll back:** redeploy the previous image tag. Tool schemas are backward compatible within a minor version (see [versioning.md](versioning.md)), so rolling back one minor version is safe.
+**Roll back:** redeploy the previous image tag (on the VM: `deploy/vm/deploy.sh <previous-tag>`, [decision 0009](decisions/0009-docker-vm-rolling-deploy.md)). Tool schemas are backward compatible within a minor version (see [versioning.md](versioning.md)), so rolling back one minor version is safe.
 
 **Restart:** rolling restart. Uvicorn drains in-flight requests for up to 20 s on SIGTERM.
 

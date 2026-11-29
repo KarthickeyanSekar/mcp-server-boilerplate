@@ -2,6 +2,8 @@
 
 **Scope:** Internal-only, unauthenticated, read-only MCP server ([decision 0001](decisions/0001-exposure-and-auth.md))
 
+For the full system description (components, trust boundaries, data flows) see the [Software Design Document](software-design-document.md); for tool input see [threat-modeling/](threat-modeling/README.md).
+
 | # | Threat | Likelihood | Impact | Controls | Status |
 |---|---|---|---|---|---|
 | T1 | Anyone on the network calls any tool | High | Low (read-only data) | Internal network only; read-only tools; IP allow-list optional | Phase 1 ✅ |
@@ -18,5 +20,8 @@
 | T10 | Compromised dependency or build input | Low | High (with Redis tools: access to developer data) | Exact versions with hashes in `requirements.lock.txt` / `requirements-dev.lock.txt`, installed with `--require-hashes` in CI and the image; CI fails if the lock is stale; base image pinned by digest; Actions pinned by commit SHA; Dependabot updates as reviewed PRs; `pip-audit` for known CVEs | ✅ 0.5.0. Residual: a malicious release accepted in a Dependabot PR; review changelogs before merging |
 | T13 | Redis tools expose a developer's Redis to anyone on the network (no auth yet) | Medium | High (cache, session or queue data) | Opt-in (`MCP_REDIS_TOOLS_ENABLED`, off by default); read-only; key prefix; result caps; refuses the rate-limit store | Accepted while internal-only. Enable only where everyone on the network may read that Redis. |
 | T14 | Prompt injection through Redis values | Medium | Medium | Values returned as structured data; `debug_redis_key` tells the model to treat values as data; read-only tools limit what an injected instruction can do | Partial |
+| T15 | Prompt injection or abuse through the voice tool's free-text `utterance` (on by default) | Medium | Low (read-only catalog) | 300-char cap, strict schema, 60/min per-tool limit, loop detection; output is catalog data plus a server-built `speak` sentence; arguments redacted and truncated in logs | ✅ Controls in place. Turn off with `MCP_VOICE_TOOLS_ENABLED=false` if not needed |
+| T16 | Traffic sniffed or altered inside the network (nginx → server, server → Redis) | Low | Medium (Redis tools data, rate-limit counters) | Container network only; `rediss://` supported for both Redis URLs | Accepted while internal-only. Use `rediss://` for the Redis tools target when it holds sensitive data |
+| T17 | Grafana dashboards readable without login | Low | Low (metrics only) | Anonymous **Viewer** only; ports bound to `127.0.0.1` in compose | Accepted for local use. Turn off anonymous access before any shared deployment |
 
-**Review this doc** whenever exposure changes, a tool is added, or auth lands.
+**Review this doc** whenever exposure changes, a tool is added, or auth lands. Update the [SDD](software-design-document.md) and [threat-modeling/tm.py](threat-modeling/tm.py) in the same change.

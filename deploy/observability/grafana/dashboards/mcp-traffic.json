@@ -28,7 +28,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(rate(mcp_http_requests_total{path=\"/mcp\"}[5m]))*60",
+          "expr": "sum(rate(mcp_http_requests_total{service=~\"$service\",path=\"/mcp\"}[5m]))*60",
           "legendFormat": "",
           "refId": "A"
         }
@@ -60,7 +60,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "(sum(rate(mcp_http_requests_total{status=~\"5..\"}[5m])) or vector(0)) / clamp_min(sum(rate(mcp_http_requests_total[5m])),1e-9)",
+          "expr": "(sum(rate(mcp_http_requests_total{service=~\"$service\",status=~\"5..\"}[5m])) or vector(0)) / clamp_min(sum(rate(mcp_http_requests_total{service=~\"$service\"}[5m])),1e-9)",
           "legendFormat": "",
           "refId": "A"
         }
@@ -92,7 +92,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "(sum(rate(mcp_rate_limited_total[5m])) + sum(rate(mcp_overloaded_total[5m])))*60",
+          "expr": "(sum(rate(mcp_rate_limited_total{service=~\"$service\"}[5m])) + sum(rate(mcp_overloaded_total{service=~\"$service\"}[5m])))*60",
           "legendFormat": "",
           "refId": "A"
         }
@@ -124,7 +124,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "histogram_quantile(0.95, sum by (le) (rate(mcp_tool_call_seconds_bucket[5m])))",
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(mcp_tool_call_seconds_bucket{service=~\"$service\"}[5m])))",
           "legendFormat": "",
           "refId": "A"
         }
@@ -156,7 +156,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (tool) (rate(mcp_tool_calls_total[5m]))*60",
+          "expr": "sum by (tool) (rate(mcp_tool_calls_total{service=~\"$service\"}[5m]))*60",
           "legendFormat": "{{tool}}",
           "refId": "A"
         }
@@ -188,7 +188,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (outcome) (rate(mcp_tool_calls_total[5m]))*60",
+          "expr": "sum by (outcome) (rate(mcp_tool_calls_total{service=~\"$service\"}[5m]))*60",
           "legendFormat": "{{outcome}}",
           "refId": "A"
         }
@@ -220,7 +220,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "histogram_quantile(0.95, sum by (le, tool) (rate(mcp_tool_call_seconds_bucket[5m])))",
+          "expr": "histogram_quantile(0.95, sum by (le, tool) (rate(mcp_tool_call_seconds_bucket{service=~\"$service\"}[5m])))",
           "legendFormat": "{{tool}}",
           "refId": "A"
         }
@@ -252,7 +252,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (tool) (rate(mcp_tool_calls_total{outcome!=\"ok\"}[5m])) / clamp_min(sum by (tool) (rate(mcp_tool_calls_total[5m])),1e-9)",
+          "expr": "sum by (tool) (rate(mcp_tool_calls_total{service=~\"$service\",outcome!=\"ok\"}[5m])) / clamp_min(sum by (tool) (rate(mcp_tool_calls_total{service=~\"$service\"}[5m])),1e-9)",
           "legendFormat": "{{tool}}",
           "refId": "A"
         }
@@ -284,7 +284,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (limiter) (rate(mcp_rate_limited_total[5m]))*60",
+          "expr": "sum by (limiter) (rate(mcp_rate_limited_total{service=~\"$service\"}[5m]))*60",
           "legendFormat": "{{limiter}}",
           "refId": "A"
         },
@@ -293,7 +293,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "rate(mcp_overloaded_total[5m])*60",
+          "expr": "rate(mcp_overloaded_total{service=~\"$service\"}[5m])*60",
           "legendFormat": "overloaded (503)",
           "refId": "B"
         },
@@ -302,7 +302,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "rate(mcp_agent_loops_detected_total[5m])*60",
+          "expr": "rate(mcp_agent_loops_detected_total{service=~\"$service\"}[5m])*60",
           "legendFormat": "agent loops",
           "refId": "C"
         }
@@ -334,7 +334,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (status) (rate(mcp_http_requests_total[5m]))*60",
+          "expr": "sum by (status) (rate(mcp_http_requests_total{service=~\"$service\"}[5m]))*60",
           "legendFormat": "{{status}}",
           "refId": "A"
         }
@@ -366,7 +366,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "mcp_in_flight_requests",
+          "expr": "mcp_in_flight_requests{service=~\"$service\"}",
           "legendFormat": "{{instance}}",
           "refId": "A"
         }
@@ -396,7 +396,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(rate(mcp_cache_events_total{result=\"hit\"}[5m])) / clamp_min(sum(rate(mcp_cache_events_total[5m])),1e-9)",
+          "expr": "sum(rate(mcp_cache_events_total{service=~\"$service\",result=\"hit\"}[5m])) / clamp_min(sum(rate(mcp_cache_events_total{service=~\"$service\"}[5m])),1e-9)",
           "legendFormat": "hit ratio",
           "refId": "A"
         }
@@ -428,7 +428,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "max(mcp_downstream_circuit_open)",
+          "expr": "max(mcp_downstream_circuit_open{service=~\"$service\"})",
           "legendFormat": "circuit open",
           "refId": "A"
         },
@@ -437,7 +437,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(mcp_downstream_quota_used)",
+          "expr": "sum(mcp_downstream_quota_used{service=~\"$service\"})",
           "legendFormat": "quota used",
           "refId": "B"
         },
@@ -446,7 +446,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "max(mcp_downstream_quota_limit)",
+          "expr": "max(mcp_downstream_quota_limit{service=~\"$service\"})",
           "legendFormat": "quota limit",
           "refId": "C"
         }
@@ -462,5 +462,32 @@
         "h": 8
       }
     }
-  ]
+  ],
+  "templating": {
+    "list": [
+      {
+        "name": "service",
+        "label": "MCP server",
+        "type": "query",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus"
+        },
+        "query": {
+          "query": "label_values(up{job=~\"mcp.*\"}, service)",
+          "refId": "service"
+        },
+        "definition": "label_values(up{job=~\"mcp.*\"}, service)",
+        "multi": true,
+        "includeAll": true,
+        "allValue": ".*",
+        "current": {
+          "text": "All",
+          "value": "$__all"
+        },
+        "refresh": 2,
+        "sort": 1
+      }
+    ]
+  }
 }

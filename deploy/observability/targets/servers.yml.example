@@ -1,0 +1,10 @@
+# Copy to targets/<name>.yml (e.g. catalog.yml) on the monitoring host. One entry per MCP server;
+# list every replica's private address. Keep these on a private network: /metrics is internal only.
+- targets: ["10.0.1.11:8000", "10.0.1.12:8000"]
+  labels:
+    service: catalog
+    env: prod
+- targets: ["10.0.2.11:8000"]
+  labels:
+    service: redis-tools
+    env: prod
