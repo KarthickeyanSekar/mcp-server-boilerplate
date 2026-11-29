@@ -5,6 +5,9 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 Remaining: Phase 2 deploy pipeline (needs a hosting target), dashboard, owner and on-call, 2 weeks of SLOs in production. Phase 3 first paid eval runs (catalog and Redis suites).
 
+### Added
+- `CLAUDE.md`: project rules and coding standards for Claude Code
+
 ### Changed
 - Lock files renamed to `requirements.lock.txt` and `requirements-dev.lock.txt` so Dependabot can read them (its pip graph job could not open `.lock` files)
 
