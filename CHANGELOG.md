@@ -4,11 +4,13 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 
 ## [Unreleased]
 
+### Added
+- **Voice follow-ups** ([decision 0013](docs/decisions/0013-voice-short-lived-state.md), [voice spec](docs/specs/voice-ready-server.md) R5, R6, R10): a `find_products` search that misses the deadline keeps running in the background and returns `job_id`; new tools `get_find_result` and `cancel_find`. Answers with items carry `result_id`; new tool `describe_match` answers "tell me about the second one" without searching again. State is short-lived (`MCP_VOICE_RESULT_TTL_S`, 5 min), bound to the caller, and kept in `MCP_REDIS_URL` when set so any replica can answer. New settings `MCP_VOICE_RESULT_TTL_S`, `MCP_VOICE_JOB_TIMEOUT_S`, `MCP_VOICE_MAX_JOBS`; per-tool limits for the new tools; threat T21. `cancel_find` is the first tool with `readOnlyHint: false` (it changes only the caller's own search). Tool descriptions changed: rerun the paid catalog evals before release
+
 ## [0.8.0] - 2026-11-29
 Voice P0, stateless ([voice spec](docs/specs/voice-ready-server.md) 0.8.0: R4). Additive: `find_products` gains the optional `timed_out` output field. R8 freshness fields are deferred until the cache reports hit or miss.
 
 ### Added
-- **Voice follow-ups** ([decision 0013](docs/decisions/0013-voice-short-lived-state.md), [voice spec](docs/specs/voice-ready-server.md) R5, R6, R10): a `find_products` search that misses the deadline keeps running in the background and returns `job_id`; new tools `get_find_result` and `cancel_find`. Answers with items carry `result_id`; new tool `describe_match` answers "tell me about the second one" without searching again. State is short-lived (`MCP_VOICE_RESULT_TTL_S`, 5 min), bound to the caller, and kept in `MCP_REDIS_URL` when set so any replica can answer. New settings `MCP_VOICE_RESULT_TTL_S`, `MCP_VOICE_JOB_TIMEOUT_S`, `MCP_VOICE_MAX_JOBS`; per-tool limits for the new tools; threat T21. `cancel_find` is the first tool with `readOnlyHint: false` (it changes only the caller's own search). Tool descriptions changed: rerun the paid catalog evals before release
 - **Voice deadline** ([voice spec](docs/specs/voice-ready-server.md) R4): `find_products` stops waiting after `MCP_VOICE_DEADLINE_S` (default 1.5 s) and returns `timed_out: true` with a spoken offer to try again, so a slow catalog never leaves a caller in silence. Counted as `timed_out` in `mcp_voice_outcomes_total`
 
 ## [0.7.0] - 2026-11-29
