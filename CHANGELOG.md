@@ -6,7 +6,11 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 
 ### Added
 - Tool schema snapshot gate ([decision 0015](docs/decisions/0015-tool-schema-snapshot.md)): `tests/snapshots/*.json` pins the `tools/list` surface in three configurations: default, read-only Redis tools, and Redis writes as an authenticated client. Breaking changes (a tool removed, an argument removed or narrowed or made required, an output field dropped, `readOnlyHint` lost) fail with versioning guidance; other changes fail until you regenerate the snapshot with `python -m tests.update_tool_snapshots`; description-only changes pass with a warning to rerun the paid evals
+- VM deployment checklist (`docs/vm-deployment-checklist.md`): first deploy of the published image to the Docker VM, from VM setup and `.env` through the Deploy workflow, verification, monitoring and rollback
 - `mcp-inspector.json` and a README section, "Testing with MCP Inspector": open the local server or the Docker stack in MCP Inspector 2.x, web UI or CLI, with one command. The config sets `protocolEra: "modern"`, so Inspector tests the 2026-07-28 protocol instead of falling back to legacy
+
+### Fixed
+- Runbook gave the VM `.env` path as `/opt/mcp-server/deploy/.env`; compose reads `/opt/mcp-server/.env`, and a misplaced file was silently ignored. Also corrected: Prometheus can't yet scrape the VM from another host (decision 0010)
 
 ## [0.10.0] - 2026-11-29
 Slow and third-party downstreams, generalized ([voice spec](docs/specs/voice-ready-server.md) 0.10.0, [decision 0014](docs/decisions/0014-downstream-http-and-deferred-tools.md)). Additive: new tool `get_job_result`; `cancel_find` stops any job; new optional settings. Outstanding release checks: paid catalog eval rerun, load test, rolling deploy with jobs in flight.

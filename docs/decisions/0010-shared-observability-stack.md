@@ -13,7 +13,7 @@ Prometheus and Grafana shipped as an `observability` profile inside each server'
 - A `mcp-local` job (compose DNS) plus `docker-compose.local.yml` keeps the one-laptop setup working.
 
 ## Consequences
-- Prometheus must reach each server's port 8000 directly over a private network. `/metrics` stays blocked at nginx; never expose it publicly to make scraping work (threat T16).
+- Prometheus must reach each server's port 8000 directly over a private network. **Not yet possible across hosts:** on the Docker VM ([decision 0009](0009-docker-vm-rolling-deploy.md)) the replicas and `redis-exporter` publish no ports, so for now Prometheus runs on the same VM, joined to its Docker network. Exposing a private-only metrics endpoint per VM is a follow-up. `/metrics` stays blocked at nginx; never expose it publicly to make scraping work (threat T16).
 - Real target files hold private addresses, so `targets/*.yml` is git-ignored; only `servers.yml.example` is committed.
 - Upgrading Grafana or the dashboard is one deploy, not one per server.
 - The `observability` compose profile is gone. Anyone using `--profile observability` must switch to the separate stack (see the runbook).
