@@ -160,8 +160,8 @@ Goal: add identity so the server can safely be exposed more widely and support w
 - [x] OAuth 2.1 per the MCP authorization spec (protected resource metadata, token validation) — resource server: JWKS-validated JWTs, RFC 9728 metadata, RFC 8707 audience
 - [x] Scopes per tool; rate limits keyed on user instead of IP — `catalog:read`, `redis:read`, `redis:write`; limits key on `sub`
 - [x] Audit log of who called what — `mcp_server.audit`, one line per tool call, resource read and prompt
-- [ ] Write tools only after auth exists: confirmation, idempotency keys, dry-run mode, allow-lists (§5)
-- [ ] Redis `readwrite` mode: `set`, `hset`, `del` (single key), all confined to the key prefix and to a scope per tool
+- [x] Write tools only after auth exists: confirmation, idempotency keys, dry-run mode, allow-lists (§5) — two-step signed confirmation (doubles as idempotency key), key allow-list ([decision 0012](decisions/0012-guarded-redis-writes.md))
+- [x] Redis `readwrite` mode: `set`, `hset`, `del` (single key), all confined to the key prefix and to a scope per tool — `redis_set`, `redis_hset`, `redis_del`, scope `redis:write`
 - [ ] Revisit exposure: wider internal access or public, with the threat model updated
 
 **Exit:** auth enforced for all clients; no-auth path retired.

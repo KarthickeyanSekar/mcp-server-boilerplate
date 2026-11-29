@@ -41,7 +41,16 @@ SUITES = {
     "redis": {"cases": ROOT / "evals" / "redis_cases.jsonl", "redis_tools": True,
               "system": ("You help a developer debug their application's Redis. Use the read-only Redis "
                          "tools when they help. If no tool fits, answer directly without calling a tool.")},
+    # Write tools exist only in readwrite mode (decision 0012), which needs auth: listed with
+    # placeholder auth settings (tools/list needs no token in optional mode, nothing is verified).
+    "redis-writes": {"cases": ROOT / "evals" / "redis_write_cases.jsonl", "redis_tools": True, "writes": True,
+                     "system": ("You help a developer manage their application's Redis. Writes are two-step: "
+                                "the first call previews the change; apply it only after the user agrees. "
+                                "If no tool fits, answer directly without calling a tool.")},
 }
+
+PLACEHOLDER_AUTH = {"mode": "optional", "issuer": "https://login.example.com/",
+                    "jwks_url": "https://login.example.com/jwks", "resource_url": "https://mcp.example.com/mcp"}
 
 
 def load_cases(suite: str = "catalog") -> list[dict]:
@@ -54,6 +63,10 @@ async def _list_tools(suite: str = "catalog") -> list[dict]:
     if SUITES[suite]["redis_tools"]:
         # tools/list never connects to Redis, so no server is needed here.
         settings = replace(settings, redis_tools=replace(settings.redis_tools, enabled=True))
+    if SUITES[suite].get("writes"):
+        rt = replace(settings.redis_tools, mode="readwrite", key_prefix="app:", write_patterns=["app:*"],
+                     confirm_secret="eval-placeholder-secret-not-used-for-anything")
+        settings = replace(settings, redis_tools=rt, auth=replace(settings.auth, **PLACEHOLDER_AUTH))
     app = build_app(settings)
     env = {"io.modelcontextprotocol/protocolVersion": "2026-07-28",
            "io.modelcontextprotocol/clientCapabilities": {}}

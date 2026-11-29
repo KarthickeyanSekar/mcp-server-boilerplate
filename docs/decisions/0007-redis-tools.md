@@ -13,7 +13,7 @@ Developers want the model to inspect their Redis while debugging (stale cache ke
 |---|---|---|
 | Tool shape | Typed tools (`get`, `hgetall`, `lrange`, `xrange`, `scan_keys`, `redis_info`), not a generic `redis_execute(command, args)` | The model picks the right tool more reliably from clear schemas. Permissions become "which tools exist" instead of parsing raw commands. |
 | Modes | `readonly` (default) and `readwrite`. No `admin` mode. | Destructive commands (`FLUSHDB`, `CONFIG SET`, pattern deletes) belong in `redis-cli`, not in a model's hands. |
-| Write timing | `readwrite` is rejected at startup until Phase 4 (auth) | Keeps the existing rule: no write tools before auth. |
+| Write timing | `readwrite` was rejected at startup until Phase 4 (auth). Now available with auth: see [decision 0012](0012-guarded-redis-writes.md) | Keeps the rule: no write tools before auth. |
 | Connection | New `MCP_REDIS_TOOLS_URL`, default `redis://localhost:6379/0` | One URL covers host, port, database, password and TLS (`rediss://`). No separate host or port settings. |
 | Isolation | The server refuses to start if `MCP_REDIS_TOOLS_URL` matches `MCP_REDIS_URL` | `MCP_REDIS_URL` holds the rate limits. If both pointed at the same Redis, the model could read or change limiter keys. |
 | Key scope | Optional `MCP_REDIS_TOOLS_KEY_PREFIX`; every key and scan pattern is confined to it | Stops the tools from touching other apps on a shared Redis. |

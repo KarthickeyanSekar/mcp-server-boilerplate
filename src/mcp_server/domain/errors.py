@@ -40,3 +40,11 @@ class WrongKeyType(DomainError):
 class KeyOutsidePrefix(DomainError):
     def __init__(self, what: str, prefix: str):
         super().__init__(f"{what} must start with the prefix '{prefix}'; this server only reads keys under it.")
+
+
+class WriteNotAllowed(DomainError):
+    """The key is outside the write allow-list, or the change is too large."""
+
+
+class ConfirmationInvalid(DomainError):
+    """The confirmation is missing its preview, expired, for another change, or the value moved."""

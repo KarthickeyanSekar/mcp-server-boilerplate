@@ -1,4 +1,4 @@
-"""Keyspace inspection (decision 0007): entities and the read-only port. Pure Python."""
+"""Keyspace inspection and guarded writes (decisions 0007, 0012): entities and ports. Pure Python."""
 
 from __future__ import annotations
 
@@ -87,3 +87,26 @@ class KeyspaceReader(Protocol):
     async def scan(self, cursor: int, match: str, count: int) -> tuple[int, list[bytes]]: ...
     async def ping(self) -> bool: ...                       # False when unreachable
     async def server_version(self) -> str | None: ...       # None when unknown or not allowed
+
+
+@dataclass(frozen=True)
+class WriteResult:
+    """Outcome of a write tool call: a preview (dry run) or an applied change (decision 0012)."""
+
+    operation: str               # set | hset | del
+    key: str
+    applied: bool                # False = dry run: nothing was written
+    before: str | None           # current value preview (None = key or field missing)
+    after: str | None            # value after the write (None = deleted)
+    confirmation: str | None = None   # pass back to apply exactly this change
+    expires_in_s: int | None = None
+    note: str = ""
+
+
+class KeyspaceWriter(Protocol):
+    """Single-key writes. Every call changes at most one key."""
+
+    async def set(self, key: str, value: bytes, ttl_s: int | None) -> None: ...
+    async def hset(self, key: str, field: str, value: bytes) -> None: ...
+    async def hget(self, key: str, field: str) -> bytes | None: ...
+    async def delete(self, key: str) -> int: ...
