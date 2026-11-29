@@ -9,6 +9,9 @@ Remaining: Phase 2 deploy pipeline (needs a hosting target), owner and on-call, 
 - Traffic dashboard: Grafana `deploy/grafana/dashboards/mcp-traffic.json` (by tool, rejections, latency, cache, quota) and an opt-in `observability` compose profile with Prometheus (scrapes every replica, loads the alert rules) and Grafana. Traffic by client from the access logs ([runbook](docs/runbook.md#dashboard))
 - Compose project is named `mcp-server` (containers `mcp-server-*`, image `mcp-server:local`) instead of taking the folder name `deploy`
 
+### Added
+- `CLAUDE.md`: project rules and coding standards for Claude Code
+
 ### Changed
 - Lock files renamed to `requirements.lock.txt` and `requirements-dev.lock.txt` so Dependabot can read them (its pip graph job could not open `.lock` files)
 
