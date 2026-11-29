@@ -7,6 +7,7 @@ sentence plus at most a few items. Depends only on the domain layer.
 
 from __future__ import annotations
 
+import asyncio
 import re
 from dataclasses import dataclass, field
 from difflib import SequenceMatcher
@@ -16,6 +17,8 @@ from ..domain.ports import ProductRepository
 
 MAX_SPOKEN_ITEMS = 3
 MAX_OPTIONS = 4
+DEFAULT_DEADLINE_S = 1.5
+TIMED_OUT_SPEECH = "Sorry, that's taking longer than usual. Shall I try again?"
 _FUZZY_THRESHOLD = 0.8
 
 _UNITS = {"zero": 0, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7,
@@ -136,12 +139,18 @@ class VoiceResult:
     # `options` the short answers the caller can give, and no items are offered (no guessing).
     needs_clarification: bool = False
     options: list[str] = field(default_factory=list)
+    # The catalog didn't answer within the voice deadline: `speak` offers a retry instead of silence.
+    timed_out: bool = False
 
 
 class VoiceSearchService:
-    def __init__(self, repository: ProductRepository, max_items: int = MAX_SPOKEN_ITEMS):
+    def __init__(self, repository: ProductRepository, max_items: int = MAX_SPOKEN_ITEMS,
+                 deadline_s: float = DEFAULT_DEADLINE_S):
         self._repo = repository
         self._max_items = max_items
+        # A caller hears silence while we wait; past about 2 s it sounds broken, so we stop at the
+        # deadline even if the repository's own timeout and retries would wait longer.
+        self._deadline_s = deadline_s
 
     async def find(self, utterance: str, max_price: float | None = None, in_stock_only: bool | None = None,
                    category: str | None = None) -> VoiceResult:
@@ -152,7 +161,11 @@ class VoiceSearchService:
             in_stock_only=in_stock_only if in_stock_only is not None else req.in_stock_only,
         )
         # One downstream call; ranking happens here so a real backend only needs a broad filter.
-        candidates = await self._repo.search(ProductQuery("", category, req.in_stock_only))
+        try:
+            async with asyncio.timeout(self._deadline_s):
+                candidates = await self._repo.search(ProductQuery("", category, req.in_stock_only))
+        except TimeoutError:
+            return VoiceResult(speak=TIMED_OUT_SPEECH, understood=req, timed_out=True)
         if req.max_price is not None:
             candidates = [p for p in candidates if p.price <= req.max_price]
         ranked = sorted(

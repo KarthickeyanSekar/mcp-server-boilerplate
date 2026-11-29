@@ -186,6 +186,7 @@ All settings come from environment variables, read in [config.py](src/mcp_server
 | `MCP_REDIS_URL` | empty | Redis for shared rate limits. Empty = in-process limits. |
 | **Redis tools** ([decision 0007](docs/decisions/0007-redis-tools.md)) | | |
 | `MCP_VOICE_TOOLS_ENABLED` | `true` | Register `find_products`, the voice-first tool: takes the user's words as spoken, returns a `speak` sentence and at most 3 items |
+| `MCP_VOICE_DEADLINE_S` | `1.5` | Seconds `find_products` waits for the catalog; after that it returns `timed_out` and a spoken offer to try again instead of leaving the caller in silence |
 | `MCP_REDIS_TOOLS_ENABLED` | `false` | Register the Redis tools, the `redis://keys/{key}` resource and the `debug_redis_key` prompt |
 | `MCP_REDIS_TOOLS_URL` | `redis://localhost:6379/0` | The Redis the model can inspect (`redis://` or `rediss://`) |
 | `MCP_REDIS_TOOLS_MODE` | `readonly` | `readonly`. `readwrite` is rejected until authentication ships (Phase 4). |

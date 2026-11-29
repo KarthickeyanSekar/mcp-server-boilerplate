@@ -43,7 +43,7 @@ Errors tell the model what to do next: a missing key points to `redis_scan_keys`
 |---|---|
 | `search_products` | `SearchResultOut`: `items[]` (`ProductOut`), `page`, `total`, `has_more`, `truncated`, `note` |
 | `get_product` | `ProductOut`: `sku`, `name`, `category`, `price`, `in_stock` |
-| `find_products` | `FindProductsOut`: `speak`, `items[]` (`SpokenItemOut`: `sku`, `name`, `price`, `price_spoken`, `in_stock`), `more_available`, `understood`, `needs_clarification`, `options[]` (up to 4 categories; `items` is empty when clarifying) |
+| `find_products` | `FindProductsOut`: `speak`, `items[]` (`SpokenItemOut`: `sku`, `name`, `price`, `price_spoken`, `in_stock`), `more_available`, `understood`, `needs_clarification`, `options[]` (up to 4 categories; `items` is empty when clarifying), `timed_out` (catalog slower than `MCP_VOICE_DEADLINE_S`; `speak` offers a retry) |
 
 ## Rules for every tool
 - Typed return model, so the tool publishes an `outputSchema` (MCP 2026-07-28)

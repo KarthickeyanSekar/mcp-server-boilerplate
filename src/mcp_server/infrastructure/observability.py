@@ -97,4 +97,4 @@ QUOTA_LIMIT = Gauge("mcp_downstream_quota_limit", "Configured daily downstream c
 
 # Voice: how find_products answered, to see whether callers get answers or questions.
 VOICE_OUTCOMES = Counter("mcp_voice_outcomes_total", "find_products results by outcome (answered, clarified, "
-                         "no_match)", ["outcome"], registry=REGISTRY)
+                         "no_match, timed_out)", ["outcome"], registry=REGISTRY)

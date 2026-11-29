@@ -122,3 +122,22 @@ def test_find_products_tool_clarifies_and_counts_outcome():
     data = result(call(app, "find_products", {"utterance": "um I want to buy something"}))["structuredContent"]
     assert data["needs_clarification"] and data["items"] == [] and data["options"]
     assert obs.VOICE_OUTCOMES.labels("clarified")._value.get() == before + 1
+
+
+class _SlowRepository(InMemoryProductRepository):
+    async def search(self, query):
+        await asyncio.sleep(1)
+        return await super().search(query)
+
+
+def test_slow_catalog_gets_a_spoken_retry_offer_within_the_deadline():
+    svc = VoiceSearchService(_SlowRepository(), deadline_s=0.05)
+    r = asyncio.run(asyncio.wait_for(svc.find("wireless mouse"), timeout=0.5))
+    assert r.timed_out and not r.matches and not r.needs_clarification
+    assert r.speak == "Sorry, that's taking longer than usual. Shall I try again?"
+
+
+def test_voice_deadline_must_be_positive(monkeypatch):
+    monkeypatch.setenv("MCP_VOICE_DEADLINE_S", "0")
+    with pytest.raises(ValueError, match="MCP_VOICE_DEADLINE_S"):
+        Settings()
