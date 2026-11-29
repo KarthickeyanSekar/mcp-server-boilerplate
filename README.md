@@ -173,7 +173,7 @@ All settings come from environment variables, read in [config.py](src/mcp_server
 | `MCP_MAX_BODY_BYTES` | `1048576` | Request body cap (1 MB) |
 | `MCP_GLOBAL_RATE_PER_MIN` | `1500` | Requests per minute, all clients together |
 | `MCP_CLIENT_RATE_PER_MIN` | `100` | Requests per minute per client |
-| `MCP_TOOL_RATE_LIMITS` | `search_products=60,get_product=120,find_products=60` | Per-tool limit per client per minute |
+| `MCP_TOOL_RATE_LIMITS` | `search_products=60,get_product=120,find_products=60,get_find_result=120,cancel_find=30,describe_match=60,redis_set=20,redis_hset=20,redis_del=10` | Per-tool limit per client per minute |
 | `MCP_LOOP_MAX_REPEATS_PER_MIN` | `10` | Identical calls per minute before a call is treated as a runaway loop (`0` disables) |
 | `MCP_MAX_CONCURRENCY` | `64` | In-flight requests per instance before returning `503` |
 | `MCP_MAX_OUTPUT_CHARS` | `20000` | Tool output cap; longer results are truncated and marked |
@@ -186,7 +186,10 @@ All settings come from environment variables, read in [config.py](src/mcp_server
 | `MCP_REDIS_URL` | empty | Redis for shared rate limits. Empty = in-process limits. |
 | **Redis tools** ([decision 0007](docs/decisions/0007-redis-tools.md)) | | |
 | `MCP_VOICE_TOOLS_ENABLED` | `true` | Register `find_products`, the voice-first tool: takes the user's words as spoken, returns a `speak` sentence and at most 3 items |
-| `MCP_VOICE_DEADLINE_S` | `1.5` | Seconds `find_products` waits for the catalog; after that it returns `timed_out` and a spoken offer to try again instead of leaving the caller in silence |
+| `MCP_VOICE_DEADLINE_S` | `1.5` | Seconds `find_products` waits for the catalog; after that it keeps searching in the background and returns a `job_id` (or a spoken retry offer when `MCP_VOICE_MAX_JOBS` are already running) |
+| `MCP_VOICE_RESULT_TTL_S` | `300` | Seconds voice results (`result_id`) and background searches (`job_id`) are kept. Stored in `MCP_REDIS_URL` when set, otherwise in memory (single instance only) |
+| `MCP_VOICE_JOB_TIMEOUT_S` | `30` | Longest a background voice search may run |
+| `MCP_VOICE_MAX_JOBS` | `100` | Background voice searches allowed at once per instance |
 | `MCP_REDIS_TOOLS_ENABLED` | `false` | Register the Redis tools, the `redis://keys/{key}` resource and the `debug_redis_key` prompt |
 | `MCP_REDIS_TOOLS_URL` | `redis://localhost:6379/0` | The Redis the model can inspect (`redis://` or `rediss://`) |
 | `MCP_REDIS_TOOLS_MODE` | `readonly` | `readonly`. `readwrite` is rejected until authentication ships (Phase 4). |

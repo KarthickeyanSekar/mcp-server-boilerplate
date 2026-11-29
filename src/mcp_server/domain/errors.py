@@ -48,3 +48,21 @@ class WriteNotAllowed(DomainError):
 
 class ConfirmationInvalid(DomainError):
     """The confirmation is missing its preview, expired, for another change, or the value moved."""
+
+
+class VoiceJobNotFound(DomainError):
+    def __init__(self, job_id: str):
+        super().__init__(f"No search '{job_id}' for this caller; it finished long ago or never existed. "
+                         "Call find_products again with what the user said.")
+
+
+class VoiceResultNotFound(DomainError):
+    def __init__(self, result_id: str):
+        super().__init__(f"No result '{result_id}' for this caller; results are kept for a few minutes. "
+                         "Call find_products again with what the user said.")
+
+
+class ChoiceOutOfRange(DomainError):
+    def __init__(self, choice: int, available: int):
+        super().__init__(f"Choice {choice} doesn't exist; that result has {available} item(s). "
+                         f"Use a number from 1 to {available}.")
