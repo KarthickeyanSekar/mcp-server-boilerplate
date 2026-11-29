@@ -6,6 +6,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 Remaining: Phase 2 owner and on-call, 2 weeks of SLOs in production. Phase 3 first paid eval runs (catalog and Redis suites).
 
 ### Added
+- VM deployment checklist (`docs/vm-deployment-checklist.md`): first deploy of the published image to the Docker VM, from VM setup and `.env` through the Deploy workflow, verification, monitoring and rollback
 - **Redis writes (`MCP_REDIS_TOOLS_MODE=readwrite`, needs auth):** `redis_set`, `redis_hset`, `redis_del` ([decision 0012](docs/decisions/0012-guarded-redis-writes.md)). One key per call, `redis:write` scope, key allow-list (`MCP_REDIS_TOOLS_WRITE_PATTERNS`), value cap, dry run first and apply only with a signed confirmation bound to the change, caller and previewed value; retries are idempotent; applied writes audited. New eval suite `--suite redis-writes`. 27 new tests
 - **Authentication (Phase 4, off by default):** OAuth 2.1 resource server per the MCP authorization spec ([decision 0011](docs/decisions/0011-oauth-resource-server.md)). JWT access tokens validated against the issuer's JWKS (asymmetric algorithms, exact issuer, audience bound to `MCP_AUTH_RESOURCE_URL`); protected resource metadata at `/.well-known/oauth-protected-resource`; `WWW-Authenticate` challenges; scopes per request (`catalog:read`, `redis:read`, `redis:write`); rate limits keyed on the user; `mcp_server.audit` log. Staged rollout with `MCP_AUTH_MODE=off|optional|required`. 31 new tests
 - CI/CD: CI publishes every green `main` build to GHCR (`ghcr.io/<owner>/mcp-server:<short-sha>`, `:main`); new `Deploy` workflow rolls it out to the Docker VM over SSH (pinned host key, short-lived pull token, `production` environment). Manual runs deploy or roll back to any tag
@@ -16,6 +17,7 @@ Remaining: Phase 2 owner and on-call, 2 weeks of SLOs in production. Phase 3 fir
 - Shared observability stack `deploy/observability/` ([decision 0010](docs/decisions/0010-shared-observability-stack.md)): one Prometheus and Grafana for every MCP server instead of one per server. Servers are added as scrape targets in `targets/*.yml` (no restart) with a `service` label; the dashboard gets an **MCP server** filter and alerts fire per server and name it. `docker-compose.local.yml` keeps the one-laptop setup
 
 ### Fixed
+- Runbook gave the VM `.env` path as `/opt/mcp-server/deploy/.env`; compose reads `/opt/mcp-server/.env`, and a misplaced file was silently ignored. Also corrected: Prometheus can't yet scrape the VM from another host (decision 0010)
 - Rolling deploys no longer drop requests: nginx retries a failed or cut-off request on another replica (`non_idempotent`, safe because reads are read-only and the Redis writes are idempotent; 4 tries; `max_fails=0`), and old replicas are stopped in place instead of being disconnected from the network, which hung their in-flight requests
 
 ### Changed
