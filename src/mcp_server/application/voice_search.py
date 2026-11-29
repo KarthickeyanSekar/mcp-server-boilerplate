@@ -153,7 +153,7 @@ class VoiceSearchService:
         self._deadline_s = deadline_s
 
     async def find(self, utterance: str, max_price: float | None = None, in_stock_only: bool | None = None,
-                   category: str | None = None) -> VoiceResult:
+                   category: str | None = None, deadline_s: float | None = None) -> VoiceResult:
         req = parse_utterance(utterance)
         req = SpokenRequest(
             terms=req.terms,
@@ -162,7 +162,7 @@ class VoiceSearchService:
         )
         # One downstream call; ranking happens here so a real backend only needs a broad filter.
         try:
-            async with asyncio.timeout(self._deadline_s):
+            async with asyncio.timeout(deadline_s if deadline_s is not None else self._deadline_s):
                 candidates = await self._repo.search(ProductQuery("", category, req.in_stock_only))
         except TimeoutError:
             return VoiceResult(speak=TIMED_OUT_SPEECH, understood=req, timed_out=True)

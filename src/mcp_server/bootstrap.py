@@ -11,6 +11,7 @@ from .application.keyspace_service import KeyspaceService
 from .application.keyspace_writes import KeyspaceWriteService
 from .application.product_service import ProductService
 from .application.voice_search import VoiceSearchService
+from .application.voice_sessions import VoiceSessionService
 from .config import Settings
 from .domain.auth import ALL_SCOPES
 from .domain.ports import ProductRepository
@@ -29,6 +30,7 @@ from .infrastructure.repository_decorators import (
     DailyQuota,
     TTLCache,
 )
+from .infrastructure.voice_store import InMemoryShortLivedStore, RedisShortLivedStore
 from .interface.http_middleware import GuardMiddleware
 from .interface.mcp_tools import register_ops_routes, register_tools
 from .interface.prompts_resources import register_catalog_extras, register_redis_extras
@@ -43,7 +45,7 @@ CACHE_HINTS = {method: CacheHint(ttl_ms=5 * 60 * 1000, scope="public") for metho
 
 
 def build_app(settings: Settings | None = None, repository: ProductRepository | None = None, limiters=None,
-              keyspace_reader=None, token_verifier=None, keyspace_writer=None):
+              keyspace_reader=None, token_verifier=None, keyspace_writer=None, voice_store=None):
     settings = settings or Settings()
     repo: ProductRepository = ResilientProductRepository(
         repository or InMemoryProductRepository(), settings.downstream_timeout_s
@@ -58,13 +60,22 @@ def build_app(settings: Settings | None = None, repository: ProductRepository | 
         name="product-catalog",
         version=settings.service_version,
         instructions="Read-only product catalog. Use search_products to find items, get_product for one SKU. "
-                     "In voice conversations use find_products and read its `speak` field aloud.",
+                     "In voice conversations use find_products and read its `speak` field aloud; follow up "
+                     "with get_find_result (job_id) or describe_match (result_id).",
         log_level=settings.log_level,  # type: ignore[arg-type]
         cache_hints=CACHE_HINTS,
         # Stateless, static tool list: no subscriptions/listen stream, so listChanged is false.
         subscriptions=False,
     )
-    voice = VoiceSearchService(repo, deadline_s=settings.voice_deadline_s) if settings.voice_tools_enabled else None
+    voice = None
+    if settings.voice_tools_enabled:
+        # Shared Redis when configured, so a job started on one replica can be checked on another.
+        store = voice_store or (RedisShortLivedStore.from_url(settings.redis_url) if settings.redis_url
+                                else InMemoryShortLivedStore())
+        voice = VoiceSessionService(
+            VoiceSearchService(repo), repo, store, deadline_s=settings.voice_deadline_s,
+            job_timeout_s=settings.voice_job_timeout_s, ttl_s=settings.voice_result_ttl_s,
+            max_jobs=settings.voice_max_jobs)
     register_tools(mcp, service, CATEGORIES, settings.max_output_chars, voice)
     register_catalog_extras(mcp, CATEGORIES)
     rt = settings.redis_tools

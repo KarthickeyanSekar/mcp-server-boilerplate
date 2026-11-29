@@ -19,6 +19,7 @@ When a tool adds a field that may hold personal data, add its name to `REDACT_KE
 | Access and tool-call logs | 30 days | Service owners, on-call |
 | Metrics (Phase 2) | 13 months | Engineering |
 | Traces (Phase 2) | 7 days | Service owners, on-call |
+| Voice jobs and results: owner, SKUs, parsed search words, the spoken answer (decision 0013) | `MCP_VOICE_RESULT_TTL_S`, default 5 min, then deleted by Redis | The server only; never returned to another caller |
 
 ## Secrets
 Secrets come from environment variables injected by the secret manager. None are stored in code or in the image, and none are ever returned to clients.

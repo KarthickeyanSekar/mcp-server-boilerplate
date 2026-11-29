@@ -19,7 +19,8 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 
 from ..application.product_service import ProductService
-from ..application.voice_search import VoiceSearchService
+from ..application.voice_search import say_price
+from ..application.voice_sessions import SessionResult, VoiceSessionService
 from ..domain.errors import DomainError, DownstreamUnavailable, ProductNotFound
 from ..domain.models import ProductQuery
 from ..infrastructure import observability as obs
@@ -28,6 +29,10 @@ from ..infrastructure.request_context import request_id_var
 log = logging.getLogger("mcp_server.tools")
 
 READ_ONLY = ToolAnnotations(readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=False)
+# cancel_find changes only the caller's own background search, never catalog data.
+CANCELS_JOB = ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False)
+UNAVAILABLE_SPOKEN = "Sorry, I can't reach the catalog right now. Please try again in a moment."
+SUBJECT_HEADER = "x-mcp-auth-subject"  # set by GuardMiddleware from a verified token only (decision 0012)
 PAGE_SIZE_MAX = 50
 
 
@@ -59,7 +64,20 @@ class FindProductsOut(BaseModel):
         "`options` the short answers they can give, and `items` is empty."))
     options: list[str] = Field(default_factory=list, description="Choices to offer when needs_clarification is true.")
     timed_out: bool = Field(False, description=(
-        "True when the catalog was too slow for a voice reply: `speak` offers to try again and `items` is empty."))
+        "True when there is no answer yet: `items` is empty. With a `job_id` the search is still running; "
+        "without one, `speak` offers to try again."))
+    job_id: str | None = Field(None, description="Set while a slow search runs: pass it to get_find_result.")
+    result_id: str | None = Field(None, description="Pass to describe_match when the user picks one of the items.")
+
+
+class DescribeMatchOut(BaseModel):
+    speak: str = Field(description="One sentence about the chosen item, ready to read aloud.")
+    item: ProductOut
+
+
+class CancelFindOut(BaseModel):
+    cancelled: bool = Field(description="False when the search had already finished; call get_find_result.")
+    speak: str
 
 
 class SearchResultOut(BaseModel):
@@ -122,51 +140,11 @@ async def _run_tool(tool: str, args: dict, coro, ctx: Context | None = None,
 
 
 def register_tools(mcp: MCPServer, service: ProductService, categories: list[str], max_output_chars: int,
-                   voice: VoiceSearchService | None = None) -> None:
+                   voice: VoiceSessionService | None = None) -> None:
     Category = Literal[tuple(categories)]  # type: ignore[valid-type]
 
     if voice is not None:
-        from ..application.voice_search import say_price
-
-        @mcp.tool(annotations=READ_ONLY)
-        async def find_products(
-            utterance: Annotated[str, Field(min_length=1, max_length=300, description=(
-                "What the user said, verbatim, e.g. 'a wireless mouse under twenty five bucks'."))],
-            max_price: Annotated[float | None, Field(gt=0, description="Optional price ceiling in dollars; "
-                                                     "overrides any price heard in the utterance.")] = None,
-            in_stock_only: Annotated[bool | None, Field(description="Optional; overrides stock intent heard "
-                                                        "in the utterance.")] = None,
-            category: Annotated[Category | None, Field(description="Optional category filter.")] = None,
-            ctx: Context | None = None,
-        ) -> FindProductsOut:
-            """Voice-first product finder. Pass the user's words as spoken; it handles spoken numbers,
-            misheard names and price limits, and answers in one call with a sentence in `speak` you can
-            read aloud plus at most 3 items. If the request is too vague it sets needs_clarification and
-            `speak` is a question: ask it, then call again with the user's answer. Prefer this over
-            search_products in voice conversations."""
-            args = dict(utterance=utterance, max_price=max_price, in_stock_only=in_stock_only, category=category)
-
-            async def run():
-                r = await voice.find(utterance, max_price, in_stock_only, category)
-                outcome = ("timed_out" if r.timed_out else "clarified" if r.needs_clarification
-                           else "answered" if r.matches else "no_match")
-                obs.VOICE_OUTCOMES.labels(outcome).inc()
-                u = r.understood
-                return FindProductsOut(
-                    speak=r.speak,
-                    items=[SpokenItemOut(sku=m.product.sku, name=m.product.name, price=m.product.price,
-                                         price_spoken=say_price(m.product.price), in_stock=m.product.in_stock)
-                           for m in r.matches],
-                    more_available=r.more_available,
-                    understood={"terms": u.terms, "max_price": u.max_price, "in_stock_only": u.in_stock_only},
-                    needs_clarification=r.needs_clarification,
-                    options=r.options,
-                    timed_out=r.timed_out,
-                )
-
-            return await _run_tool("find_products", args, run(), ctx,
-                                   unavailable_message="Sorry, I can't reach the catalog right now. "
-                                                       "Please try again in a moment.")
+        _register_voice_tools(mcp, voice, Category)
 
     @mcp.tool(annotations=READ_ONLY)
     async def search_products(
@@ -200,6 +178,114 @@ def register_tools(mcp: MCPServer, service: ProductService, categories: list[str
             return ProductOut(**asdict(await service.get(sku)))
 
         return await _run_tool("get_product", {"sku": sku}, run(), ctx)
+
+
+def _owner(ctx: Context | None) -> str:
+    """Who owns voice jobs and results: the verified caller, or one shared anonymous owner whose
+    ids are protected only by being unguessable (decision 0013, threat T21)."""
+    headers = (ctx.headers if ctx else None) or {}
+    subject = headers.get(SUBJECT_HEADER)
+    return f"user:{subject}" if subject else "anonymous"
+
+
+def _find_out(s: SessionResult) -> FindProductsOut:
+    r = s.result
+    if s.job_id:
+        outcome = "pending"
+    else:
+        outcome = ("timed_out" if r.timed_out else "clarified" if r.needs_clarification
+                   else "answered" if r.matches else "no_match")
+    obs.VOICE_OUTCOMES.labels(outcome).inc()
+    u = r.understood
+    return FindProductsOut(
+        speak=r.speak,
+        items=[SpokenItemOut(sku=m.product.sku, name=m.product.name, price=m.product.price,
+                             price_spoken=say_price(m.product.price), in_stock=m.product.in_stock)
+               for m in r.matches],
+        more_available=r.more_available,
+        understood=({"terms": u.terms, "max_price": u.max_price, "in_stock_only": u.in_stock_only} if u else {}),
+        needs_clarification=r.needs_clarification,
+        options=r.options,
+        timed_out=r.timed_out,
+        job_id=s.job_id,
+        result_id=s.result_id,
+    )
+
+
+def _register_voice_tools(mcp: MCPServer, voice: VoiceSessionService, Category) -> None:  # noqa: N803
+    job_id_arg = Field(pattern=r"^job_[A-Za-z0-9_-]{16}$", description="The job_id find_products returned.")
+
+    @mcp.tool(annotations=READ_ONLY)
+    async def find_products(
+        utterance: Annotated[str, Field(min_length=1, max_length=300, description=(
+            "What the user said, verbatim, e.g. 'a wireless mouse under twenty five bucks'."))],
+        max_price: Annotated[float | None, Field(gt=0, description="Optional price ceiling in dollars; "
+                                                 "overrides any price heard in the utterance.")] = None,
+        in_stock_only: Annotated[bool | None, Field(description="Optional; overrides stock intent heard "
+                                                    "in the utterance.")] = None,
+        category: Annotated[Category | None, Field(description="Optional category filter.")] = None,
+        ctx: Context | None = None,
+    ) -> FindProductsOut:
+        """Voice-first product finder. Pass the user's words as spoken; it handles spoken numbers,
+        misheard names and price limits, and answers in one call with a sentence in `speak` you can
+        read aloud plus at most 3 items. If the request is too vague it sets needs_clarification and
+        `speak` is a question: ask it, then call again with the user's answer. If the catalog is slow it
+        returns a job_id: say `speak`, then call get_find_result. When the user picks an item, call
+        describe_match with result_id. Prefer this over search_products in voice conversations."""
+        args = dict(utterance=utterance, max_price=max_price, in_stock_only=in_stock_only, category=category)
+
+        async def run():
+            return _find_out(await voice.find(_owner(ctx), utterance, max_price, in_stock_only, category))
+
+        return await _run_tool("find_products", args, run(), ctx, unavailable_message=UNAVAILABLE_SPOKEN)
+
+    @mcp.tool(annotations=READ_ONLY)
+    async def get_find_result(
+        job_id: Annotated[str, job_id_arg],
+        ctx: Context | None = None,
+    ) -> FindProductsOut:
+        """Check a slow find_products search. Use only with a job_id from find_products. If it is still
+        running, `timed_out` stays true: say `speak` and check again in a few seconds. Do not use it to
+        start a new search."""
+
+        async def run():
+            return _find_out(await voice.check(_owner(ctx), job_id))
+
+        return await _run_tool("get_find_result", {"job_id": job_id}, run(), ctx,
+                               unavailable_message=UNAVAILABLE_SPOKEN)
+
+    @mcp.tool(annotations=CANCELS_JOB)
+    async def cancel_find(
+        job_id: Annotated[str, job_id_arg],
+        ctx: Context | None = None,
+    ) -> CancelFindOut:
+        """Stop a slow find_products search when the user no longer wants it (they changed their mind,
+        asked for something else, or are hanging up). Only stops the caller's own search."""
+
+        async def run():
+            stopped = await voice.cancel(_owner(ctx), job_id)
+            return CancelFindOut(cancelled=stopped, speak="Okay, I've stopped that search." if stopped
+                                 else "That search had already finished.")
+
+        return await _run_tool("cancel_find", {"job_id": job_id}, run(), ctx, unavailable_message=UNAVAILABLE_SPOKEN)
+
+    @mcp.tool(annotations=READ_ONLY)
+    async def describe_match(
+        result_id: Annotated[str, Field(pattern=r"^res_[A-Za-z0-9_-]{16}$",
+                                        description="The result_id from find_products or get_find_result.")],
+        choice: Annotated[int, Field(ge=1, le=3, description="Which item the user picked: 1, 2 or 3, "
+                                     "in the order they were read out.")],
+        ctx: Context | None = None,
+    ) -> DescribeMatchOut:
+        """Details for an item the user picked from a voice result ("tell me about the second one"),
+        without searching again. Use the result_id from the latest find_products answer."""
+
+        async def run():
+            d = await voice.describe(_owner(ctx), result_id, choice)
+            return DescribeMatchOut(speak=d.speak, item=ProductOut(**asdict(d.product)))
+
+        return await _run_tool("describe_match", {"result_id": result_id, "choice": choice}, run(), ctx,
+                               unavailable_message=UNAVAILABLE_SPOKEN)
 
 
 def register_ops_routes(mcp: MCPServer, service: ProductService, version: str = "", build_id: str = "") -> None:

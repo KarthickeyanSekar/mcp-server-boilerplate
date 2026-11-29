@@ -158,7 +158,7 @@ class Settings:
     cache_ttl_s: float = field(default_factory=lambda: float(os.getenv("MCP_CACHE_TTL_S", "30")))
     cache_max_entries: int = field(default_factory=lambda: int(os.getenv("MCP_CACHE_MAX_ENTRIES", "1000")))
     # Per-tool, per-client limits, e.g. "search_products=60,get_product=120". Unlisted tools: no extra limit.
-    tool_rate_limits: dict[str, int] = field(default_factory=lambda: _pairs("MCP_TOOL_RATE_LIMITS", "search_products=60,get_product=120,find_products=60,redis_set=20,redis_hset=20,redis_del=10"))
+    tool_rate_limits: dict[str, int] = field(default_factory=lambda: _pairs("MCP_TOOL_RATE_LIMITS", "search_products=60,get_product=120,find_products=60,get_find_result=120,cancel_find=30,describe_match=60,redis_set=20,redis_hset=20,redis_del=10"))
     # Same client + tool + arguments more than N times a minute = runaway agent loop.
     loop_max_repeats_per_min: int = field(default_factory=lambda: int(os.getenv("MCP_LOOP_MAX_REPEATS_PER_MIN", "10")))
     # Cap on downstream calls per UTC day (0 = no cap). Protects paid downstream APIs.
@@ -167,11 +167,20 @@ class Settings:
     voice_tools_enabled: bool = field(default_factory=lambda: os.getenv("MCP_VOICE_TOOLS_ENABLED", "true").strip().lower() in ("1", "true", "yes"))
     # Longest find_products waits for the catalog before saying it's slow (silence breaks a voice call).
     voice_deadline_s: float = field(default_factory=lambda: float(os.getenv("MCP_VOICE_DEADLINE_S", "1.5")))
+    # Voice follow-ups (decision 0013): how long results and slow-search jobs are kept, the longest a
+    # background search may run, and how many may run at once on one instance.
+    voice_result_ttl_s: float = field(default_factory=lambda: float(os.getenv("MCP_VOICE_RESULT_TTL_S", "300")))
+    voice_job_timeout_s: float = field(default_factory=lambda: float(os.getenv("MCP_VOICE_JOB_TIMEOUT_S", "30")))
+    voice_max_jobs: int = field(default_factory=lambda: int(os.getenv("MCP_VOICE_MAX_JOBS", "100")))
     log_level: str = field(default_factory=lambda: os.getenv("MCP_LOG_LEVEL", "INFO"))
 
     def __post_init__(self) -> None:
-        if self.voice_deadline_s <= 0:
-            raise ValueError(f"MCP_VOICE_DEADLINE_S must be greater than 0; got {self.voice_deadline_s}")
+        for name, value in (("MCP_VOICE_DEADLINE_S", self.voice_deadline_s),
+                            ("MCP_VOICE_RESULT_TTL_S", self.voice_result_ttl_s),
+                            ("MCP_VOICE_JOB_TIMEOUT_S", self.voice_job_timeout_s),
+                            ("MCP_VOICE_MAX_JOBS", self.voice_max_jobs)):
+            if value <= 0:
+                raise ValueError(f"{name} must be greater than 0; got {value}")
         if not _SEMVER.match(self.service_version):
             raise ValueError(f"MCP_SERVICE_VERSION must be a semantic version like 1.2.3; got {self.service_version!r}")
         # The model must never see the rate-limit store (decision 0007).
