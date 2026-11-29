@@ -10,3 +10,5 @@ dist/
 htmlcov/
 .DS_Store
 *.log
+# Personal VS Code settings; shared launch configs stay in .vscode/launch.json
+.vscode/settings.json
