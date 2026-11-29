@@ -29,7 +29,8 @@ The running service reports its version in the MCP `serverInfo` and on `GET /hea
 3. Remove it in the next major release
 
 ## Release checklist
-- [ ] All tests pass, including `test_tools_list_contract` and `test_architecture`
+- [ ] All tests pass, including `test_tools_list_contract`, `test_tool_schema_snapshot` and `test_architecture`
+- [ ] No `Tool descriptions changed` warning in `pytest -q`, or the paid evals were rerun for this release
 - [ ] Version bumped in `pyproject.toml`
 - [ ] `CHANGELOG.md` entry with Added / Changed / Fixed / Breaking sections
 - [ ] `docs/tool-catalog.md` updated if tools changed

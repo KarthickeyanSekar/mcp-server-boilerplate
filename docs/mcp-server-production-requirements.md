@@ -118,7 +118,7 @@ There is no user identity, so limits key on **client IP / session ID**.
 ## 10. Testing
 
 - [ ] Unit tests for every tool handler
-- [ ] Schema and contract tests (tool list and schemas don't change by accident)
+- [x] Schema and contract tests (tool list and schemas don't change by accident): `tests/test_tool_schema_snapshot.py`, [decision 0013](decisions/0013-tool-schema-snapshot.md)
 - [ ] Integration tests with the MCP Inspector or an SDK client over Streamable HTTP
 - [ ] Load test (k6 / Locust) at 2× peak
 - [ ] **Model evals:** realistic prompts → does the model pick the right tool with valid arguments? Track the pass rate per release.

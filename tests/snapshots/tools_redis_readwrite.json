@@ -1,0 +1,1124 @@
+{
+  "mcp_version": "2.3.0",
+  "tools": {
+    "find_products": {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "description": "Voice-first product finder. Pass the user's words as spoken; it handles spoken numbers,\nmisheard names and price limits, and answers in one call with a sentence in `speak` you can\nread aloud plus at most 3 items. Prefer this over search_products in voice conversations.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "category": {
+            "anyOf": [
+              {
+                "enum": [
+                  "accessories",
+                  "audio",
+                  "displays",
+                  "video"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Optional category filter."
+          },
+          "in_stock_only": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Optional; overrides stock intent heard in the utterance."
+          },
+          "max_price": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Optional price ceiling in dollars; overrides any price heard in the utterance."
+          },
+          "utterance": {
+            "description": "What the user said, verbatim, e.g. 'a wireless mouse under twenty five bucks'.",
+            "maxLength": 300,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "utterance"
+        ],
+        "type": "object"
+      },
+      "name": "find_products",
+      "outputSchema": {
+        "$defs": {
+          "SpokenItemOut": {
+            "properties": {
+              "in_stock": {
+                "type": "boolean"
+              },
+              "name": {
+                "type": "string"
+              },
+              "price": {
+                "type": "number"
+              },
+              "price_spoken": {
+                "type": "string"
+              },
+              "sku": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "sku",
+              "name",
+              "price",
+              "price_spoken",
+              "in_stock"
+            ],
+            "type": "object"
+          }
+        },
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/$defs/SpokenItemOut"
+            },
+            "type": "array"
+          },
+          "more_available": {
+            "type": "integer"
+          },
+          "speak": {
+            "description": "One or two sentences ready to be read aloud to the user.",
+            "type": "string"
+          },
+          "understood": {
+            "additionalProperties": true,
+            "type": "object"
+          }
+        },
+        "required": [
+          "speak",
+          "items",
+          "more_available",
+          "understood"
+        ],
+        "type": "object"
+      }
+    },
+    "get_product": {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "description": "Get full details for one product by SKU. Use this when the SKU is known.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "sku": {
+            "description": "Product SKU, e.g. 'SKU-1001'.",
+            "pattern": "^SKU-\\d{4}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "sku"
+        ],
+        "type": "object"
+      },
+      "name": "get_product",
+      "outputSchema": {
+        "properties": {
+          "category": {
+            "type": "string"
+          },
+          "in_stock": {
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string"
+          },
+          "price": {
+            "type": "number"
+          },
+          "sku": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "sku",
+          "name",
+          "category",
+          "price",
+          "in_stock"
+        ],
+        "type": "object"
+      }
+    },
+    "redis_del": {
+      "annotations": {
+        "destructiveHint": true,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": false
+      },
+      "description": "Delete one key (any type). Two steps: preview first, then apply with the confirmation\nafter the user agrees. Never deletes patterns or more than one key.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "confirmation": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Omit on the first call: you get a dry run with a preview and a confirmation. After the user agrees, call again with exactly the same arguments plus that confirmation to apply it."
+          },
+          "key": {
+            "description": "Full key name, including any prefix.",
+            "maxLength": 512,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "key"
+        ],
+        "type": "object"
+      },
+      "name": "redis_del",
+      "outputSchema": {
+        "properties": {
+          "after": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Value after the write; null = deleted."
+          },
+          "applied": {
+            "description": "false = dry run: nothing was written yet.",
+            "type": "boolean"
+          },
+          "before": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Current value (preview); null = missing."
+          },
+          "confirmation": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass back, with the same arguments, to apply this change."
+          },
+          "expires_in_s": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "key": {
+            "type": "string"
+          },
+          "note": {
+            "type": "string"
+          },
+          "operation": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "operation",
+          "key",
+          "applied",
+          "before",
+          "after",
+          "confirmation",
+          "expires_in_s",
+          "note"
+        ],
+        "type": "object"
+      }
+    },
+    "redis_get": {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "description": "Read a string value and its TTL. Only for string keys; for other types the error names\nthe right tool. Long values are truncated (truncated=true).",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "key": {
+            "description": "Full key name, including any prefix.",
+            "maxLength": 512,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "key"
+        ],
+        "type": "object"
+      },
+      "name": "redis_get",
+      "outputSchema": {
+        "properties": {
+          "binary": {
+            "type": "boolean"
+          },
+          "key": {
+            "type": "string"
+          },
+          "length": {
+            "type": "integer"
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "ttl_s": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "value": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "value",
+          "binary",
+          "truncated",
+          "length",
+          "ttl_s"
+        ],
+        "type": "object"
+      }
+    },
+    "redis_hgetall": {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "description": "Read the fields of a hash, up to the result cap. total_fields shows the real size;\ntruncated=true means some fields were left out.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "key": {
+            "description": "Full key name, including any prefix.",
+            "maxLength": 512,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "key"
+        ],
+        "type": "object"
+      },
+      "name": "redis_hgetall",
+      "outputSchema": {
+        "properties": {
+          "fields": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "key": {
+            "type": "string"
+          },
+          "total_fields": {
+            "type": "integer"
+          },
+          "truncated": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "key",
+          "fields",
+          "total_fields",
+          "truncated"
+        ],
+        "type": "object"
+      }
+    },
+    "redis_hset": {
+      "annotations": {
+        "destructiveHint": true,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": false
+      },
+      "description": "Set one field of a hash. Two steps like redis_set: preview first, then apply with the\nconfirmation after the user agrees.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "confirmation": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Omit on the first call: you get a dry run with a preview and a confirmation. After the user agrees, call again with exactly the same arguments plus that confirmation to apply it."
+          },
+          "field": {
+            "description": "Hash field name.",
+            "maxLength": 512,
+            "minLength": 1,
+            "type": "string"
+          },
+          "key": {
+            "description": "Full key name, including any prefix.",
+            "maxLength": 512,
+            "minLength": 1,
+            "type": "string"
+          },
+          "value": {
+            "description": "New field value (UTF-8).",
+            "maxLength": 1048576,
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "field",
+          "value"
+        ],
+        "type": "object"
+      },
+      "name": "redis_hset",
+      "outputSchema": {
+        "properties": {
+          "after": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Value after the write; null = deleted."
+          },
+          "applied": {
+            "description": "false = dry run: nothing was written yet.",
+            "type": "boolean"
+          },
+          "before": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Current value (preview); null = missing."
+          },
+          "confirmation": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass back, with the same arguments, to apply this change."
+          },
+          "expires_in_s": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "key": {
+            "type": "string"
+          },
+          "note": {
+            "type": "string"
+          },
+          "operation": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "operation",
+          "key",
+          "applied",
+          "before",
+          "after",
+          "confirmation",
+          "expires_in_s",
+          "note"
+        ],
+        "type": "object"
+      }
+    },
+    "redis_info": {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "description": "Show this server's Redis access: mode (read-only or read-write), key prefix, result cap,\nwhether Redis is reachable, and which Redis tools exist. Use it first when unsure what you\nmay do, or to explain a refused call to the user.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {},
+        "type": "object"
+      },
+      "name": "redis_info",
+      "outputSchema": {
+        "properties": {
+          "connected": {
+            "type": "boolean"
+          },
+          "key_prefix": {
+            "type": "string"
+          },
+          "max_results": {
+            "type": "integer"
+          },
+          "mode": {
+            "type": "string"
+          },
+          "server_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "tools": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "mode",
+          "key_prefix",
+          "max_results",
+          "connected",
+          "server_version",
+          "tools"
+        ],
+        "type": "object"
+      }
+    },
+    "redis_key_info": {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "description": "Get a key's type, TTL and size without reading its value. Use it to check whether a key\nexists, when it expires (e.g. a stale cache entry), or which read tool fits its type.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "key": {
+            "description": "Full key name, including any prefix.",
+            "maxLength": 512,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "key"
+        ],
+        "type": "object"
+      },
+      "name": "redis_key_info",
+      "outputSchema": {
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "size": {
+            "description": "Bytes for a string, element count otherwise.",
+            "type": "integer"
+          },
+          "ttl_s": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Seconds until expiry; null = never expires."
+          },
+          "type": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "type",
+          "ttl_s",
+          "size"
+        ],
+        "type": "object"
+      }
+    },
+    "redis_lrange": {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "description": "Read a range of items from a list, e.g. to see what is waiting in a queue. length is the\nfull list length; page through it by raising start.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "count": {
+            "default": 20,
+            "description": "Items to return; capped by the server.",
+            "maximum": 1000,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "key": {
+            "description": "Full key name, including any prefix.",
+            "maxLength": 512,
+            "minLength": 1,
+            "type": "string"
+          },
+          "start": {
+            "default": 0,
+            "description": "Index of the first item (0 = head).",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "key"
+        ],
+        "type": "object"
+      },
+      "name": "redis_lrange",
+      "outputSchema": {
+        "properties": {
+          "items": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "key": {
+            "type": "string"
+          },
+          "length": {
+            "type": "integer"
+          },
+          "start": {
+            "type": "integer"
+          },
+          "truncated": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "key",
+          "items",
+          "start",
+          "length",
+          "truncated"
+        ],
+        "type": "object"
+      }
+    },
+    "redis_scan_keys": {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "description": "Find keys matching a pattern, a page at a time (uses SCAN, never KEYS). Use this when you\ndon't know the exact key name. Keep calling with next_cursor until it is 0 if you need all keys.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "cursor": {
+            "default": 0,
+            "description": "0 to start; then next_cursor from the last call.",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "pattern": {
+            "anyOf": [
+              {
+                "maxLength": 512,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Glob pattern, e.g. 'user:*'. Must start with the key prefix shown by redis_info. Omit to list all keys under the prefix."
+          }
+        },
+        "type": "object"
+      },
+      "name": "redis_scan_keys",
+      "outputSchema": {
+        "properties": {
+          "keys": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "next_cursor": {
+            "description": "Pass as cursor to continue; 0 = scan complete.",
+            "type": "integer"
+          },
+          "truncated": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "keys",
+          "next_cursor",
+          "truncated"
+        ],
+        "type": "object"
+      }
+    },
+    "redis_set": {
+      "annotations": {
+        "destructiveHint": true,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": false
+      },
+      "description": "Set a string key. Two steps: the first call (no confirmation) changes nothing and returns a\npreview and a confirmation; apply only after the user agrees, by calling again with the same\narguments and the confirmation. Only keys allowed by this server's write patterns.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "confirmation": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Omit on the first call: you get a dry run with a preview and a confirmation. After the user agrees, call again with exactly the same arguments plus that confirmation to apply it."
+          },
+          "key": {
+            "description": "Full key name, including any prefix.",
+            "maxLength": 512,
+            "minLength": 1,
+            "type": "string"
+          },
+          "ttl_s": {
+            "anyOf": [
+              {
+                "maximum": 2592000,
+                "minimum": 1,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Expiry in seconds; omit for none."
+          },
+          "value": {
+            "description": "New string value (UTF-8).",
+            "maxLength": 1048576,
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "value"
+        ],
+        "type": "object"
+      },
+      "name": "redis_set",
+      "outputSchema": {
+        "properties": {
+          "after": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Value after the write; null = deleted."
+          },
+          "applied": {
+            "description": "false = dry run: nothing was written yet.",
+            "type": "boolean"
+          },
+          "before": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Current value (preview); null = missing."
+          },
+          "confirmation": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass back, with the same arguments, to apply this change."
+          },
+          "expires_in_s": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "key": {
+            "type": "string"
+          },
+          "note": {
+            "type": "string"
+          },
+          "operation": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "operation",
+          "key",
+          "applied",
+          "before",
+          "after",
+          "confirmation",
+          "expires_in_s",
+          "note"
+        ],
+        "type": "object"
+      }
+    },
+    "redis_xrange": {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "description": "Read entries from a stream in ID order. Use next_start to read the next page.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "count": {
+            "default": 20,
+            "description": "Entries to return; capped by the server.",
+            "maximum": 1000,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "end": {
+            "default": "+",
+            "description": "'+' for the newest entry, or an entry ID.",
+            "maxLength": 64,
+            "pattern": "^(-|\\+|\\(?\\d+(-\\d+)?)$",
+            "type": "string"
+          },
+          "key": {
+            "description": "Full key name, including any prefix.",
+            "maxLength": 512,
+            "minLength": 1,
+            "type": "string"
+          },
+          "start": {
+            "default": "-",
+            "description": "'-' for the oldest entry, an entry ID, or next_start.",
+            "maxLength": 64,
+            "pattern": "^(-|\\+|\\(?\\d+(-\\d+)?)$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key"
+        ],
+        "type": "object"
+      },
+      "name": "redis_xrange",
+      "outputSchema": {
+        "$defs": {
+          "StreamEntryOut": {
+            "properties": {
+              "fields": {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "fields"
+            ],
+            "type": "object"
+          }
+        },
+        "properties": {
+          "entries": {
+            "items": {
+              "$ref": "#/$defs/StreamEntryOut"
+            },
+            "type": "array"
+          },
+          "key": {
+            "type": "string"
+          },
+          "length": {
+            "type": "integer"
+          },
+          "next_start": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass as start to read the next page; null = no more."
+          }
+        },
+        "required": [
+          "key",
+          "entries",
+          "length",
+          "next_start"
+        ],
+        "type": "object"
+      }
+    },
+    "search_products": {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "description": "Search the product catalog by name. Use this when the user describes a product but has\nno SKU. Do not use it to fetch a known SKU; use get_product instead.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "category": {
+            "anyOf": [
+              {
+                "enum": [
+                  "accessories",
+                  "audio",
+                  "displays",
+                  "video"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Optional category filter."
+          },
+          "in_stock_only": {
+            "default": false,
+            "description": "Only return items currently in stock.",
+            "type": "boolean"
+          },
+          "page": {
+            "default": 1,
+            "maximum": 1000,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "page_size": {
+            "default": 10,
+            "maximum": 50,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "query": {
+            "description": "Words in the product name, e.g. 'monitor'.",
+            "maxLength": 100,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "query"
+        ],
+        "type": "object"
+      },
+      "name": "search_products",
+      "outputSchema": {
+        "$defs": {
+          "ProductOut": {
+            "properties": {
+              "category": {
+                "type": "string"
+              },
+              "in_stock": {
+                "type": "boolean"
+              },
+              "name": {
+                "type": "string"
+              },
+              "price": {
+                "type": "number"
+              },
+              "sku": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "sku",
+              "name",
+              "category",
+              "price",
+              "in_stock"
+            ],
+            "type": "object"
+          }
+        },
+        "properties": {
+          "has_more": {
+            "type": "boolean"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/$defs/ProductOut"
+            },
+            "type": "array"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "page": {
+            "type": "integer"
+          },
+          "total": {
+            "type": "integer"
+          },
+          "truncated": {
+            "default": false,
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "items",
+          "page",
+          "total",
+          "has_more"
+        ],
+        "type": "object"
+      }
+    }
+  }
+}

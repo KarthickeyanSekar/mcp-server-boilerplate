@@ -1,0 +1,311 @@
+{
+  "mcp_version": "2.3.0",
+  "tools": {
+    "find_products": {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "description": "Voice-first product finder. Pass the user's words as spoken; it handles spoken numbers,\nmisheard names and price limits, and answers in one call with a sentence in `speak` you can\nread aloud plus at most 3 items. Prefer this over search_products in voice conversations.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "category": {
+            "anyOf": [
+              {
+                "enum": [
+                  "accessories",
+                  "audio",
+                  "displays",
+                  "video"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Optional category filter."
+          },
+          "in_stock_only": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Optional; overrides stock intent heard in the utterance."
+          },
+          "max_price": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Optional price ceiling in dollars; overrides any price heard in the utterance."
+          },
+          "utterance": {
+            "description": "What the user said, verbatim, e.g. 'a wireless mouse under twenty five bucks'.",
+            "maxLength": 300,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "utterance"
+        ],
+        "type": "object"
+      },
+      "name": "find_products",
+      "outputSchema": {
+        "$defs": {
+          "SpokenItemOut": {
+            "properties": {
+              "in_stock": {
+                "type": "boolean"
+              },
+              "name": {
+                "type": "string"
+              },
+              "price": {
+                "type": "number"
+              },
+              "price_spoken": {
+                "type": "string"
+              },
+              "sku": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "sku",
+              "name",
+              "price",
+              "price_spoken",
+              "in_stock"
+            ],
+            "type": "object"
+          }
+        },
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/$defs/SpokenItemOut"
+            },
+            "type": "array"
+          },
+          "more_available": {
+            "type": "integer"
+          },
+          "speak": {
+            "description": "One or two sentences ready to be read aloud to the user.",
+            "type": "string"
+          },
+          "understood": {
+            "additionalProperties": true,
+            "type": "object"
+          }
+        },
+        "required": [
+          "speak",
+          "items",
+          "more_available",
+          "understood"
+        ],
+        "type": "object"
+      }
+    },
+    "get_product": {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "description": "Get full details for one product by SKU. Use this when the SKU is known.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "sku": {
+            "description": "Product SKU, e.g. 'SKU-1001'.",
+            "pattern": "^SKU-\\d{4}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "sku"
+        ],
+        "type": "object"
+      },
+      "name": "get_product",
+      "outputSchema": {
+        "properties": {
+          "category": {
+            "type": "string"
+          },
+          "in_stock": {
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string"
+          },
+          "price": {
+            "type": "number"
+          },
+          "sku": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "sku",
+          "name",
+          "category",
+          "price",
+          "in_stock"
+        ],
+        "type": "object"
+      }
+    },
+    "search_products": {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "description": "Search the product catalog by name. Use this when the user describes a product but has\nno SKU. Do not use it to fetch a known SKU; use get_product instead.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "category": {
+            "anyOf": [
+              {
+                "enum": [
+                  "accessories",
+                  "audio",
+                  "displays",
+                  "video"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Optional category filter."
+          },
+          "in_stock_only": {
+            "default": false,
+            "description": "Only return items currently in stock.",
+            "type": "boolean"
+          },
+          "page": {
+            "default": 1,
+            "maximum": 1000,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "page_size": {
+            "default": 10,
+            "maximum": 50,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "query": {
+            "description": "Words in the product name, e.g. 'monitor'.",
+            "maxLength": 100,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "query"
+        ],
+        "type": "object"
+      },
+      "name": "search_products",
+      "outputSchema": {
+        "$defs": {
+          "ProductOut": {
+            "properties": {
+              "category": {
+                "type": "string"
+              },
+              "in_stock": {
+                "type": "boolean"
+              },
+              "name": {
+                "type": "string"
+              },
+              "price": {
+                "type": "number"
+              },
+              "sku": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "sku",
+              "name",
+              "category",
+              "price",
+              "in_stock"
+            ],
+            "type": "object"
+          }
+        },
+        "properties": {
+          "has_more": {
+            "type": "boolean"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/$defs/ProductOut"
+            },
+            "type": "array"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "page": {
+            "type": "integer"
+          },
+          "total": {
+            "type": "integer"
+          },
+          "truncated": {
+            "default": false,
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "items",
+          "page",
+          "total",
+          "has_more"
+        ],
+        "type": "object"
+      }
+    }
+  }
+}
