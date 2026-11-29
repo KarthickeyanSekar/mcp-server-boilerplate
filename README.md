@@ -2,7 +2,7 @@
 
 A production-oriented [Model Context Protocol](https://modelcontextprotocol.io) server in Python. It exposes read-only product catalog tools over stateless Streamable HTTP.
 
-**Version:** 0.11.0 · **MCP spec:** 2026-07-28 (also serves 2025-x clients) · **License:** [Apache 2.0](LICENSE) · [Changelog](CHANGELOG.md) · [Roadmap](docs/mcp-server-roadmap.md)
+**Version:** 0.11.1 · **MCP spec:** 2026-07-28 (also serves 2025-x clients) · **License:** [Apache 2.0](LICENSE) · [Changelog](CHANGELOG.md) · [Roadmap](docs/mcp-server-roadmap.md)
 
 ## Quick start
 
@@ -215,6 +215,7 @@ All settings come from environment variables, read in [config.py](src/mcp_server
 | `MCP_VOICE_RESULT_TTL_S` | `300` | Seconds voice results (`result_id`) and background searches (`job_id`) are kept. Stored in `MCP_REDIS_URL` when set, otherwise in memory (single instance only) |
 | `MCP_VOICE_JOB_TIMEOUT_S` | `30` | Longest a background voice search may run |
 | `MCP_VOICE_MAX_JOBS` | `100` | Background voice searches allowed at once per instance |
+| `MCP_JOB_DRAIN_S` | `15` | On shutdown (SIGTERM, rolling deploys), seconds to let background jobs finish before marking them failed. Keep below Uvicorn's 20 s drain |
 | `MCP_TOOL_DEADLINES` | *(empty)* | Seconds per deferrable tool before it answers with a `job_id`, e.g. `find_products=1.5,lookup_order=3`. Unlisted tools use `MCP_VOICE_DEADLINE_S` ([slow downstreams](docs/slow-downstreams.md)) |
 | `MCP_CATALOG_API_URL` | *(empty)* | HTTP catalog to use instead of the sample data, through `DownstreamHttpClient` (https unless localhost) |
 | `MCP_CATALOG_API_TOKEN_URL`, `MCP_CATALOG_API_CLIENT_ID`, `MCP_CATALOG_API_CLIENT_SECRET` | *(empty)* | Optional OAuth2 client credentials for the catalog API; set all three or none |

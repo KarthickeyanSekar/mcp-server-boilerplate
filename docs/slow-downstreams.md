@@ -44,7 +44,7 @@ Partly. Job **state** is shared, but the **work** runs in-process.
 | Aspect | Today | Scales? |
 |---|---|---|
 | Job and result state | Redis (`MCP_REDIS_URL`) with a TTL; any replica can answer `get_job_result` | ✅ Across replicas. Without Redis it's single-instance only |
-| Where the work runs | An asyncio task in the replica that took the call | ⚠️ Lost if that replica restarts or is redeployed: the job stays `pending` until its TTL, then reads as not found |
+| Where the work runs | An asyncio task in the replica that took the call | ⚠️ Stopped if that replica restarts or is redeployed: it gets `MCP_JOB_DRAIN_S` (15 s) to finish, then reads as `failed` ("try again"); a crash is caught by the lease (job timeout + 5 s). The work itself is not resumed |
 | Concurrency | `MCP_VOICE_MAX_JOBS` per replica (default 100); past it, a spoken retry offer | ✅ Bounded; grows with replicas |
 | Cancel | Stops the task on its own replica; on another replica it marks the job cancelled and the result is discarded | ⚠️ The downstream call may still finish on the original replica |
 | Daily quota | `DailyQuota` counts per replica | ⚠️ N replicas allow up to N × the limit. Use a Redis counter for a shared budget |

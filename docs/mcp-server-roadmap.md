@@ -22,6 +22,7 @@
 | [0.9.0](../CHANGELOG.md#090---2026-11-29) | 2026-11-29 | voice 0.9.0 | Background voice searches (`get_find_result`, `cancel_find`) and result handles (`describe_match`), short-lived owner-bound state in Redis ([decision 0013](decisions/0013-voice-short-lived-state.md)) |
 | [0.10.0](../CHANGELOG.md#0100---2026-11-29) | 2026-11-29 | voice 0.10.0 | `DownstreamHttpClient` for any third-party API, `HttpProductRepository` example, deferred calls for any tool (`MCP_TOOL_DEADLINES`, `get_job_result`) ([decision 0014](decisions/0014-downstream-http-and-deferred-tools.md), [guide](slow-downstreams.md)) |
 | [0.11.0](../CHANGELOG.md#0110---2026-11-29) | 2026-11-29 | release safety | Tool schema snapshot gate ([decision 0015](decisions/0015-tool-schema-snapshot.md)), VM deployment checklist, MCP Inspector config, SDD and pytm model updated |
+| [0.11.1](../CHANGELOG.md#0111---2026-11-29) | 2026-11-29 | release safety | Background jobs drained or failed on shutdown, job lease for crashed replicas (`MCP_JOB_DRAIN_S`); CI tags images with the version |
 
 See also: [architecture](architecture.md) · [runbook](runbook.md) · [versioning](versioning.md)
 

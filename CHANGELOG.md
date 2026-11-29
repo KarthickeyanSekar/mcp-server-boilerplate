@@ -4,6 +4,15 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 
 ## [Unreleased]
 
+## [0.11.1] - 2026-11-29
+Rolling deploys with background jobs in flight, and version tags on images. No tool or schema changes.
+
+### Fixed
+- **Background jobs no longer look "pending" forever after a deploy.** Uvicorn drains HTTP requests, not background jobs, so a job on a replica stopped by `deploy/vm/deploy.sh` kept reading "still looking" on the new replica until its 5-minute TTL, then "not found". Now shutdown gives running jobs `MCP_JOB_DRAIN_S` (default 15 s) to finish and marks the rest `failed` ("try again"). A job lease (job timeout + 5 s) does the same for replicas that die without a clean stop. New setting `MCP_JOB_DRAIN_S`
+
+### Changed
+- CI tags the published image `:<version>` on the first `main` build of each version; an existing version tag is never moved
+
 ## [0.11.0] - 2026-11-29
 Release safety and developer tooling: the tool surface is pinned by a schema snapshot, plus a VM deployment checklist and an MCP Inspector config. No tool or schema changes. Outstanding release checks: paid catalog eval rerun (descriptions changed in 0.7.0 to 0.10.0), load test, rolling deploy with jobs in flight.
 
