@@ -1,6 +1,6 @@
 # Spec: Client-aware behaviour (client profiles)
 
-**Status:** Proposed · 2026-11-29 · Target 0.10.0 or later (after the 0.9.0 voice state work) · Implements voice spec [R13](voice-ready-server.md)
+**Status:** Proposed · updated 2026-11-30 · Target 0.12.0 (0.10.0 and 0.11.x have shipped) · Implements voice spec [R13](voice-ready-server.md)
 **Owner:** TBD · **Related:** [decision 0011](../decisions/0011-oauth-resource-server.md) (OAuth), [threat model](../threat-model.md), [versioning](../versioning.md)
 
 ## Problem
@@ -30,26 +30,34 @@ The signals are checked in order of trust. The first one that maps to a profile 
 **Security rule (new threat T21, client spoofing):** an untrusted signal may only make behaviour *stricter* or change presentation. It can never raise a rate limit, extend a deadline beyond the default, reveal extra tools or grant scopes. Rows 1 and 2 are the only way to get more. With `MCP_AUTH_MODE=off`, only rows 3 and 4 are available, so profiles can only tighten limits or change presentation.
 
 ## Profile contents
-```yaml
-# MCP_CLIENT_PROFILES_FILE, e.g. deploy/client-profiles.yml
-profiles:
-  default:   {}                       # today's behaviour
-  voice:
-    tools: [find_products, get_product]   # visible in tools/list; calls to others get a "not available for this client" error
-    deadline_s: 1.5
-    max_items: 3
-    verbosity: spoken
-    rate_limits: {find_products: 60}
-  chat:
-    hide_tools: [find_products]
-    deadline_s: 10
-    max_items: 20
-    verbosity: full
-match:
-  - {client_id: "voice-agent-prod", profile: voice}    # trusted
-  - {scope: "profile:voice", profile: voice}           # trusted
-  - {client_name: "claude-ai", profile: chat}          # untrusted: presentation only
+The file is JSON, parsed with the standard library, so no new dependency or lock-file change is needed. YAML was considered and dropped: it would add PyYAML to both lock files for a file that changes rarely.
+
+```json
+{
+  "profiles": {
+    "default": {},
+    "voice": {
+      "tools": ["find_products", "get_product"],
+      "deadline_s": 1.5,
+      "max_items": 3,
+      "verbosity": "spoken",
+      "rate_limits": {"find_products": 60}
+    },
+    "chat": {
+      "hide_tools": ["find_products"],
+      "deadline_s": 10,
+      "max_items": 20,
+      "verbosity": "full"
+    }
+  },
+  "match": [
+    {"client_id": "voice-agent-prod", "profile": "voice"},
+    {"scope": "profile:voice", "profile": "voice"},
+    {"client_name": "claude-ai", "profile": "chat"}
+  ]
+}
 ```
+`MCP_CLIENT_PROFILES_FILE` points at it, e.g. `deploy/client-profiles.json`. `tools` is an allow-list for `tools/list` (calls to other tools get a "not available for this client" error) and `hide_tools` is a deny-list; a profile sets one or the other, not both. In `match`, `client_id` and `scope` rows are trusted; `client_name` rows are untrusted and change presentation only. The first matching row wins.
 Profile values are clamped to the server-wide caps in `config.py`. A profile can never exceed `MCP_MAX_RESULTS`, the global rate limit or the body limit.
 
 ## Design (follows the layer rules)
@@ -57,7 +65,7 @@ Profile values are clamped to the server-wide caps in `config.py`. A profile can
 |---|---|
 | `domain` | Frozen dataclasses `ClientProfile` and `ClientIdentity` (`client_id`, `scopes`, `client_name`, `trusted: bool`). Port `ProfileResolver`. New error `ToolNotAvailableForClient` (a `DomainError`) whose message names the tool to use instead |
 | `application` | `resolve_profile(identity) -> ClientProfile` applies the trust rule and clamps values to the caps. Services take a profile, not raw config, for deadline, caps and verbosity |
-| `infrastructure` | `FileProfileResolver` loads YAML or JSON once at start-up and refuses to start on unknown tools or bad values. The parsed result is cached in memory. Nothing is stored in Redis, so the server stays stateless |
+| `infrastructure` | `FileProfileResolver` loads the JSON file once at start-up and refuses to start on unknown tools or bad values. The parsed result is cached in memory. Nothing is stored in Redis, so the server stays stateless |
 | `interface` | Middleware builds `ClientIdentity` from the principal, `_meta.clientInfo` and headers, then sets it in a request context var. `tools/list` is filtered by profile. Tool handlers read the profile from the context. The rate-limit key becomes `profile:client` |
 | `config.py` | `MCP_CLIENT_PROFILES_FILE` (default empty, meaning every caller gets the `default` profile). Also add it to `.env.example` and the README table |
 | `bootstrap.py` | Wires the resolver |
@@ -69,9 +77,9 @@ Profile values are clamped to the server-wide caps in `config.py`. A profile can
 **Filtering `tools/list`:** hiding a tool changes what a model sees, so rerun the paid evals for each profile. Even when a tool is hidden, a call to it is rejected rather than run. Hiding a tool is not access control (that is what scopes are for), but it stays consistent.
 
 ## Rollout
-1. **0.10.0-a, measure only:** resolve the identity, then log and label metrics with the profile that *would* apply. Behaviour does not change. Run it for a week to see which clients actually call us.
-2. **0.10.0-b, presentation:** apply verbosity and caps from profiles.
-3. **0.10.0, full:** apply tool visibility, deadlines and per-profile rate limits, trusted signals only.
+1. **0.12.0-a, measure only:** resolve the identity, then log and label metrics with the profile that *would* apply. Behaviour does not change. Run it for a week to see which clients actually call us.
+2. **0.12.0-b, presentation:** apply verbosity and caps from profiles.
+3. **0.12.0, full:** apply tool visibility, deadlines and per-profile rate limits, trusted signals only.
 
 ## Tests
 - Contract: the `default` profile produces exactly today's `tools/list` (no breaking change).
@@ -81,9 +89,13 @@ Profile values are clamped to the server-wide caps in `config.py`. A profile can
 - Evals: per-profile suites, each with a "no tool should be called" case. Run them dry first. Paid runs need approval.
 
 ## Docs to update when built
-Changelog (**Added**, minor bump), README configuration table, [tool-catalog](../tool-catalog.md) (a column for which profiles see each tool), threat model (T21), a decision record `0013-client-profiles.md`, the roadmap release row and the voice spec (R13 done).
+Changelog (**Added**, minor bump), README configuration table, [tool-catalog](../tool-catalog.md) (a column for which profiles see each tool), threat model (T21), a decision record `0016-client-profiles.md` (0013 is taken by voice state), the roadmap release row and the voice spec (R13 done).
 
 ## Open questions
 1. Does our OAuth issuer put a stable client ID per app (`azp` or `client_id`) in the access tokens? If not, use profile scopes (row 2).
 2. Which clients do we actually have today, and what should each one get? Step 1 of the rollout answers this with data.
 3. Should a hidden tool return "not available for this client" or look like an unknown tool? Proposed: the explicit error, because it tells the model what to do next.
+
+## Resolved
+- **File format (2026-11-30):** JSON, not YAML, to avoid a new dependency (see Profile contents).
+- **Target release (2026-11-30):** moved from 0.10.0 to 0.12.0; the rollout steps are renumbered to match.
