@@ -75,7 +75,7 @@ P0 is needed for voice to work at all, P1 makes it feel natural, and P2 can wait
 | R10 | P1 | Cancellation | A `cancel_job` call stops downstream work when the caller says "never mind" or hangs up. Progress notifications are out: JSON-only transport has no stream to push them ([decision 0002](../decisions/0002-stateless-transport.md)). |
 | R11 | P2 | Voice prompt and resources | An MCP prompt that sets voice behaviour (announce lookups, ≤ 3 options, confirm before committing); static reference data exposed as resources. |
 | R12 | P2 | Per-channel observability | Latency p50/p95, timeout rate and clarification rate split by tool (voice vs chat tools). |
-| R13 | P2 | Per-client profiles | Budgets, limits and verbosity per authenticated client (`sub` or client ID). |
+| R13 | P2 | Per-client profiles | Budgets, limits and verbosity per authenticated client (`sub` or client ID). Designed in the [client profiles spec](client-profiles.md); target 0.12.0. |
 
 ## Layer placement
 

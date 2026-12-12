@@ -2,7 +2,7 @@
 
 **Profile:** Python (MCP SDK 2.x, spec 2026-07-28) · Streamable HTTP · No auth at launch · ~1,000 req/min
 **Date:** 2026-11-29
-**Status:** Phase 0 mostly done (3 questions open) · Phase 1 done (0.1.0) · Phase 2 in progress (0.3.0) · Phase 3 mostly done (0.4.0; first paid eval run pending) · Phase 4 mostly done (0.7.0; exposure review open) · Voice 0.7.0 to 0.10.0 released ([voice spec](specs/voice-ready-server.md))
+**Status:** Phase 0 mostly done (2 open: hosting target, traffic shape) · Phase 1 done (0.1.0) · Phase 2 in progress (0.3.0) · Phase 3 mostly done (0.4.0; first paid eval run pending) · Phase 4 mostly done (0.7.0; exposure review open) · Voice 0.7.0 to 0.10.0 released ([voice spec](specs/voice-ready-server.md))
 **Companion doc:** [mcp-server-production-requirements.md](mcp-server-production-requirements.md) (section numbers below refer to it as "§")
 
 ---
@@ -169,7 +169,7 @@ Goal: add identity so the server can safely be exposed more widely and support w
 - [x] Write tools only after auth exists: confirmation, idempotency keys, dry-run mode, allow-lists (§5) — two-step signed confirmation (doubles as idempotency key), key allow-list ([decision 0012](decisions/0012-guarded-redis-writes.md))
 - [x] Redis `readwrite` mode: `set`, `hset`, `del` (single key), all confined to the key prefix and to a scope per tool — `redis_set`, `redis_hset`, `redis_del`, scope `redis:write`
 - [ ] Revisit exposure: wider internal access or public, with the threat model updated
-- [ ] Client-aware behaviour: per-client profiles (tools shown, deadlines, output caps, verbosity, rate limits), chosen from the token's client ID; untrusted client names change presentation only ([client profiles spec](specs/client-profiles.md), voice R13)
+- [ ] Client-aware behaviour: per-client profiles (tools shown, deadlines, output caps, verbosity, rate limits), chosen from the token's client ID; untrusted client names change presentation only ([client profiles spec](specs/client-profiles.md), voice R13; target 0.12.0)
 
 **Exit:** auth enforced for all clients; no-auth path retired.
 
